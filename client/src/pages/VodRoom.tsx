@@ -316,7 +316,6 @@ const getVideoBadge = (title: string): { text: string; style: string } | null =>
 export default function VodRoom() {
   const [asianVideos, setAsianVideos] = useState<ChannelVideo[]>([]);
   const [savedStreams, setSavedStreams] = useState<ChannelVideo[]>([]);
-  const [channelName, setChannelName] = useState('Plataforma Live, VODs & Scrims');
   const [loadingFeed, setLoadingFeed] = useState(true);
   const [loadingSaved, setLoadingSaved] = useState(true);
   const [feedSearch, setFeedSearch] = useState('');
@@ -404,7 +403,6 @@ export default function VodRoom() {
         }));
         setAsianVideos(mapped);
       }
-      if (data.channelName) setChannelName(data.channelName);
     } catch (err) {
       console.error('Error cargando catálogo asiático:', err);
     } finally {
@@ -1102,7 +1100,7 @@ export default function VodRoom() {
             )}
           </div>
 
-          {/* Pestañas + Buscador + Chips en filas limpias deslizables */}
+          {/* Pestañas + Buscador + Chips */}
           <div className="flex flex-col gap-2 border-b border-zinc-800/80 pb-3 lg:flex-row lg:flex-wrap lg:items-center">
             <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-900/80 p-1">
               <button
@@ -1180,7 +1178,7 @@ export default function VodRoom() {
             )}
           </div>
 
-          {/* Grid de Streams y Videos (scroll natural en móvil, scroll interno en PC) */}
+          {/* Grid de Streams y Videos */}
           <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
             {loadingFeed && loadingSaved ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
