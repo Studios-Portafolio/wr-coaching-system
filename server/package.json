@@ -15,6 +15,7 @@
     "dotenv": "latest",
     "express": "latest",
     "jsonwebtoken": "latest",
+    "nodemailer": "^10.6.1",
     "socket.io": "latest"
   },
   "devDependencies": {
@@ -22,6 +23,7 @@
     "@types/express": "latest",
     "@types/jsonwebtoken": "latest",
     "@types/node": "latest",
+    "@types/nodemailer": "^8.0.2",
     "prisma": "^6.19.3",
     "tsx": "latest",
     "typescript": "latest"
