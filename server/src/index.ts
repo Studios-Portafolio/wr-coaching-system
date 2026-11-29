@@ -17,8 +17,15 @@ const ADMIN_CODE = String(process.env.ADMIN_CODE || '90909').trim();
 const AUTH_CODE_KEY = '__AUTH_CODE__';
 const AUTH_SESSION_KEY = '__AUTH_SESSION__';
 const SCHEDULE_STORAGE_KEY = '__TEAM_SCHEDULE__';
+const BRANDING_STORAGE_KEY = '__CLUB_BRANDING__';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const FIFTEEN_MINS_MS = 15 * 60 * 1000;
+
+const DEFAULT_BRANDING = {
+  clubName: 'WR ESPORTS',
+  clubSubtitle: 'COACHING OS',
+  logoUrl: '',
+};
 
 const ALLOWED_ORIGINS = [
   process.env.CLIENT_URL,
@@ -265,6 +272,74 @@ async function verifyAdminRequest(req: express.Request): Promise<{
 }
 
 // ==========================================
+// BRANDING DEL CLUB (NOMBRE, SUBTÍTULO Y LOGO)
+// ==========================================
+app.get('/api/branding', async (_req, res) => {
+  try {
+    const row = await prisma.vodNote.findFirst({
+      where: { videoId: BRANDING_STORAGE_KEY },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!row) {
+      return res.json(DEFAULT_BRANDING);
+    }
+    try {
+      const parsed = JSON.parse(row.text);
+      return res.json({
+        clubName: String(parsed.clubName || DEFAULT_BRANDING.clubName),
+        clubSubtitle: String(parsed.clubSubtitle || DEFAULT_BRANDING.clubSubtitle),
+        logoUrl: String(parsed.logoUrl || ''),
+      });
+    } catch {
+      return res.json(DEFAULT_BRANDING);
+    }
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.put('/api/branding', async (req, res) => {
+  try {
+    const auth = await verifyAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(403).json({ error: 'Acceso solo para Administrador.' });
+    }
+
+    const payload = {
+      clubName: String(req.body?.clubName || '').trim() || DEFAULT_BRANDING.clubName,
+      clubSubtitle: String(req.body?.clubSubtitle || '').trim() || DEFAULT_BRANDING.clubSubtitle,
+      logoUrl: String(req.body?.logoUrl || '').trim(),
+    };
+
+    const existing = await prisma.vodNote.findFirst({
+      where: { videoId: BRANDING_STORAGE_KEY },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (existing) {
+      await prisma.vodNote.update({
+        where: { id: existing.id },
+        data: { text: JSON.stringify(payload) },
+      });
+    } else {
+      await prisma.vodNote.create({
+        data: {
+          videoId: BRANDING_STORAGE_KEY,
+          time: 0,
+          tag: 'branding',
+          text: JSON.stringify(payload),
+        },
+      });
+    }
+
+    io.emit('branding:updated', payload);
+    res.json({ ok: true, branding: payload });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// ==========================================
 // AUTENTICACIÓN PRIVADA (ADMIN + 30 DÍAS)
 // ==========================================
 app.post('/api/auth/request-code', async (req, res) => {
@@ -499,7 +574,6 @@ app.get('/api/auth/sessions', async (req, res) => {
   }
 });
 
-// Generar código instantáneo desde el Panel Admin (sin correo)
 app.post('/api/auth/generate-code', async (req, res) => {
   try {
     const auth = await verifyAdminRequest(req);
@@ -530,7 +604,6 @@ app.post('/api/auth/generate-code', async (req, res) => {
   }
 });
 
-// Extender sesión (+30 días o los días indicados)
 app.put('/api/auth/sessions/:id/extend', async (req, res) => {
   try {
     const auth = await verifyAdminRequest(req);
@@ -1065,7 +1138,14 @@ app.get('/api/vods', async (_req, res) => {
     const items = await prisma.vodNote.findMany({
       where: {
         NOT: {
-          videoId: { in: [AUTH_CODE_KEY, AUTH_SESSION_KEY, SCHEDULE_STORAGE_KEY] },
+          videoId: {
+            in: [
+              AUTH_CODE_KEY,
+              AUTH_SESSION_KEY,
+              SCHEDULE_STORAGE_KEY,
+              BRANDING_STORAGE_KEY,
+            ],
+          },
         },
       },
       orderBy: { createdAt: 'asc' },
