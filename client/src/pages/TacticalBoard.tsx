@@ -131,22 +131,22 @@ const CATEGORY_STYLES: Record<PlayCategory, string> = {
   Teamfight: 'border-red-500/30 bg-red-500/15 text-red-300',
 };
 
-// Coordenadas calibradas exactamente dentro de los muros de la Grieta
+// Coordenadas calibradas sobre los pedestales reales de la Grieta
 const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: number }> = [
   // Lado Azul
-  { id: 'bt-top-1', team: 'blue', x: 176, y: 224 },
-  { id: 'bt-top-2', team: 'blue', x: 170, y: 318 },
-  { id: 'bt-mid-1', team: 'blue', x: 248, y: 316 },
-  { id: 'bt-mid-2', team: 'blue', x: 212, y: 356 },
-  { id: 'bt-bot-1', team: 'blue', x: 354, y: 422 },
-  { id: 'bt-bot-2', team: 'blue', x: 262, y: 422 },
+  { id: 'bt-top-1', team: 'blue', x: 174, y: 204 },
+  { id: 'bt-top-2', team: 'blue', x: 168, y: 300 },
+  { id: 'bt-mid-1', team: 'blue', x: 254, y: 306 },
+  { id: 'bt-mid-2', team: 'blue', x: 218, y: 346 },
+  { id: 'bt-bot-1', team: 'blue', x: 356, y: 438 },
+  { id: 'bt-bot-2', team: 'blue', x: 266, y: 438 },
   // Lado Rojo
-  { id: 'rt-top-1', team: 'red', x: 224, y: 140 },
-  { id: 'rt-top-2', team: 'red', x: 308, y: 140 },
-  { id: 'rt-mid-1', team: 'red', x: 316, y: 242 },
-  { id: 'rt-mid-2', team: 'red', x: 350, y: 206 },
-  { id: 'rt-bot-1', team: 'red', x: 392, y: 344 },
-  { id: 'rt-bot-2', team: 'red', x: 386, y: 254 },
+  { id: 'rt-top-1', team: 'red', x: 226, y: 130 },
+  { id: 'rt-top-2', team: 'red', x: 310, y: 130 },
+  { id: 'rt-mid-1', team: 'red', x: 312, y: 234 },
+  { id: 'rt-mid-2', team: 'red', x: 346, y: 196 },
+  { id: 'rt-bot-1', team: 'red', x: 396, y: 356 },
+  { id: 'rt-bot-2', team: 'red', x: 390, y: 266 },
 ];
 
 const OBJECTIVE_ZONES = [
@@ -155,16 +155,16 @@ const OBJECTIVE_ZONES = [
 ];
 
 const INITIAL_TOKENS: Token[] = [
-  { id: 'b-top', role: 'TOP', team: 'blue', x: 184, y: 184 },
+  { id: 'b-top', role: 'TOP', team: 'blue', x: 184, y: 174 },
   { id: 'b-jg', role: 'JG', team: 'blue', x: 215, y: 332 },
-  { id: 'b-mid', role: 'MID', team: 'blue', x: 262, y: 300 },
-  { id: 'b-adc', role: 'ADC', team: 'blue', x: 372, y: 414 },
-  { id: 'b-sup', role: 'SUP', team: 'blue', x: 344, y: 418 },
-  { id: 'r-top', role: 'TOP', team: 'red', x: 204, y: 154 },
+  { id: 'b-mid', role: 'MID', team: 'blue', x: 262, y: 296 },
+  { id: 'b-adc', role: 'ADC', team: 'blue', x: 372, y: 424 },
+  { id: 'b-sup', role: 'SUP', team: 'blue', x: 344, y: 428 },
+  { id: 'r-top', role: 'TOP', team: 'red', x: 204, y: 146 },
   { id: 'r-jg', role: 'JG', team: 'red', x: 348, y: 235 },
-  { id: 'r-mid', role: 'MID', team: 'red', x: 298, y: 262 },
-  { id: 'r-adc', role: 'ADC', team: 'red', x: 388, y: 384 },
-  { id: 'r-sup', role: 'SUP', team: 'red', x: 390, y: 354 },
+  { id: 'r-mid', role: 'MID', team: 'red', x: 298, y: 256 },
+  { id: 'r-adc', role: 'ADC', team: 'red', x: 390, y: 392 },
+  { id: 'r-sup', role: 'SUP', team: 'red', x: 392, y: 362 },
 ];
 
 const TACTICAL_PRESETS: Record<
@@ -183,7 +183,7 @@ const TACTICAL_PRESETS: Record<
       'b-mid': { x: 304, y: 302 },
       'b-adc': { x: 320, y: 368 },
       'b-sup': { x: 354, y: 358 },
-      'r-top': { x: 204, y: 154 },
+      'r-top': { x: 204, y: 146 },
       'r-jg': { x: 358, y: 302 },
       'r-mid': { x: 336, y: 282 },
       'r-adc': { x: 378, y: 332 },
@@ -278,7 +278,7 @@ const getCenteredPos = (size: number, zoomLevel: number) => ({
 const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') => {
   if (lane === 'TOP') {
     const cx = team === 'blue' ? 182 : 204;
-    const cy = team === 'blue' ? 192 : 156;
+    const cy = team === 'blue' ? 184 : 150;
     return [
       { type: 'melee' as const, x: cx + 6, y: cy - 8 },
       { type: 'melee' as const, x: cx - 6, y: cy - 12 },
@@ -288,8 +288,8 @@ const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') =
     ];
   }
   if (lane === 'BOT') {
-    const cx = team === 'blue' ? 370 : 388;
-    const cy = team === 'blue' ? 414 : 382;
+    const cx = team === 'blue' ? 370 : 390;
+    const cy = team === 'blue' ? 424 : 390;
     return [
       { type: 'melee' as const, x: cx + 10, y: cy - 6 },
       { type: 'melee' as const, x: cx + 10, y: cy + 6 },
@@ -299,7 +299,7 @@ const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') =
     ];
   }
   const cx = team === 'blue' ? 262 : 298;
-  const cy = team === 'blue' ? 300 : 262;
+  const cy = team === 'blue' ? 296 : 256;
   return [
     { type: 'melee' as const, x: cx - 10, y: cy - 10 },
     { type: 'melee' as const, x: cx + 10, y: cy + 10 },
