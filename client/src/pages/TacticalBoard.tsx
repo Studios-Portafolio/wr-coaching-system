@@ -131,39 +131,40 @@ const CATEGORY_STYLES: Record<PlayCategory, string> = {
   Teamfight: 'border-red-500/30 bg-red-500/15 text-red-300',
 };
 
+// Coordenadas calibradas exactamente dentro de los muros de la Grieta
 const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: number }> = [
   // Lado Azul
-  { id: 'bt-top-1', team: 'blue', x: 152, y: 218 },
-  { id: 'bt-top-2', team: 'blue', x: 156, y: 312 },
-  { id: 'bt-mid-1', team: 'blue', x: 244, y: 320 },
-  { id: 'bt-mid-2', team: 'blue', x: 210, y: 356 },
-  { id: 'bt-bot-1', team: 'blue', x: 350, y: 422 },
-  { id: 'bt-bot-2', team: 'blue', x: 262, y: 420 },
+  { id: 'bt-top-1', team: 'blue', x: 176, y: 224 },
+  { id: 'bt-top-2', team: 'blue', x: 170, y: 318 },
+  { id: 'bt-mid-1', team: 'blue', x: 248, y: 316 },
+  { id: 'bt-mid-2', team: 'blue', x: 212, y: 356 },
+  { id: 'bt-bot-1', team: 'blue', x: 354, y: 422 },
+  { id: 'bt-bot-2', team: 'blue', x: 262, y: 422 },
   // Lado Rojo
-  { id: 'rt-top-1', team: 'red', x: 218, y: 140 },
-  { id: 'rt-top-2', team: 'red', x: 306, y: 142 },
+  { id: 'rt-top-1', team: 'red', x: 224, y: 140 },
+  { id: 'rt-top-2', team: 'red', x: 308, y: 140 },
   { id: 'rt-mid-1', team: 'red', x: 316, y: 242 },
   { id: 'rt-mid-2', team: 'red', x: 350, y: 206 },
-  { id: 'rt-bot-1', team: 'red', x: 408, y: 344 },
-  { id: 'rt-bot-2', team: 'red', x: 404, y: 254 },
+  { id: 'rt-bot-1', team: 'red', x: 392, y: 344 },
+  { id: 'rt-bot-2', team: 'red', x: 386, y: 254 },
 ];
 
 const OBJECTIVE_ZONES = [
-  { id: 'baron', label: 'BARÓN / HERALDO', x: 222, y: 214, color: '#a78bfa' },
-  { id: 'dragon', label: 'DRAGÓN', x: 338, y: 350, color: '#f59e0b' },
+  { id: 'baron', label: 'BARÓN / HERALDO', x: 242, y: 186, color: '#a78bfa' },
+  { id: 'dragon', label: 'DRAGÓN', x: 332, y: 326, color: '#f59e0b' },
 ];
 
 const INITIAL_TOKENS: Token[] = [
-  { id: 'b-top', role: 'TOP', team: 'blue', x: 158, y: 175 },
-  { id: 'b-jg', role: 'JG', team: 'blue', x: 208, y: 328 },
+  { id: 'b-top', role: 'TOP', team: 'blue', x: 184, y: 184 },
+  { id: 'b-jg', role: 'JG', team: 'blue', x: 215, y: 332 },
   { id: 'b-mid', role: 'MID', team: 'blue', x: 262, y: 300 },
-  { id: 'b-adc', role: 'ADC', team: 'blue', x: 382, y: 416 },
-  { id: 'b-sup', role: 'SUP', team: 'blue', x: 352, y: 420 },
-  { id: 'r-top', role: 'TOP', team: 'red', x: 186, y: 148 },
-  { id: 'r-jg', role: 'JG', team: 'red', x: 352, y: 232 },
+  { id: 'b-adc', role: 'ADC', team: 'blue', x: 372, y: 414 },
+  { id: 'b-sup', role: 'SUP', team: 'blue', x: 344, y: 418 },
+  { id: 'r-top', role: 'TOP', team: 'red', x: 204, y: 154 },
+  { id: 'r-jg', role: 'JG', team: 'red', x: 348, y: 235 },
   { id: 'r-mid', role: 'MID', team: 'red', x: 298, y: 262 },
-  { id: 'r-adc', role: 'ADC', team: 'red', x: 406, y: 386 },
-  { id: 'r-sup', role: 'SUP', team: 'red', x: 408, y: 356 },
+  { id: 'r-adc', role: 'ADC', team: 'red', x: 388, y: 384 },
+  { id: 'r-sup', role: 'SUP', team: 'red', x: 390, y: 354 },
 ];
 
 const TACTICAL_PRESETS: Record<
@@ -177,46 +178,46 @@ const TACTICAL_PRESETS: Record<
   dragon: {
     label: 'Setup Dragón',
     coords: {
-      'b-top': { x: 274, y: 326 },
-      'b-jg': { x: 338, y: 352 },
-      'b-mid': { x: 308, y: 320 },
-      'b-adc': { x: 326, y: 386 },
-      'b-sup': { x: 362, y: 376 },
-      'r-top': { x: 186, y: 152 },
-      'r-jg': { x: 368, y: 324 },
-      'r-mid': { x: 344, y: 304 },
-      'r-adc': { x: 388, y: 348 },
-      'r-sup': { x: 378, y: 314 },
+      'b-top': { x: 278, y: 314 },
+      'b-jg': { x: 332, y: 328 },
+      'b-mid': { x: 304, y: 302 },
+      'b-adc': { x: 320, y: 368 },
+      'b-sup': { x: 354, y: 358 },
+      'r-top': { x: 204, y: 154 },
+      'r-jg': { x: 358, y: 302 },
+      'r-mid': { x: 336, y: 282 },
+      'r-adc': { x: 378, y: 332 },
+      'r-sup': { x: 368, y: 296 },
     },
   },
   baron: {
     label: 'Setup Barón',
     coords: {
-      'b-top': { x: 188, y: 240 },
-      'b-jg': { x: 222, y: 214 },
-      'b-mid': { x: 248, y: 248 },
-      'b-adc': { x: 206, y: 260 },
-      'b-sup': { x: 254, y: 216 },
-      'r-top': { x: 240, y: 176 },
-      'r-jg': { x: 264, y: 190 },
-      'r-mid': { x: 282, y: 224 },
-      'r-adc': { x: 280, y: 180 },
-      'r-sup': { x: 270, y: 210 },
+      'b-top': { x: 204, y: 222 },
+      'b-jg': { x: 242, y: 186 },
+      'b-mid': { x: 262, y: 228 },
+      'b-adc': { x: 218, y: 248 },
+      'b-sup': { x: 268, y: 196 },
+      'r-top': { x: 256, y: 154 },
+      'r-jg': { x: 278, y: 170 },
+      'r-mid': { x: 294, y: 208 },
+      'r-adc': { x: 294, y: 162 },
+      'r-sup': { x: 282, y: 192 },
     },
   },
   invade: {
     label: 'Invade Lv1',
     coords: {
-      'b-top': { x: 290, y: 255 },
-      'b-jg': { x: 324, y: 278 },
-      'b-mid': { x: 302, y: 282 },
-      'b-adc': { x: 346, y: 312 },
-      'b-sup': { x: 332, y: 295 },
-      'r-top': { x: 230, y: 192 },
-      'r-jg': { x: 360, y: 272 },
-      'r-mid': { x: 314, y: 244 },
-      'r-adc': { x: 388, y: 328 },
-      'r-sup': { x: 372, y: 304 },
+      'b-top': { x: 288, y: 248 },
+      'b-jg': { x: 322, y: 272 },
+      'b-mid': { x: 300, y: 276 },
+      'b-adc': { x: 344, y: 306 },
+      'b-sup': { x: 330, y: 288 },
+      'r-top': { x: 232, y: 188 },
+      'r-jg': { x: 354, y: 268 },
+      'r-mid': { x: 312, y: 238 },
+      'r-adc': { x: 378, y: 322 },
+      'r-sup': { x: 364, y: 296 },
     },
   },
 };
@@ -276,8 +277,8 @@ const getCenteredPos = (size: number, zoomLevel: number) => ({
 
 const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') => {
   if (lane === 'TOP') {
-    const cx = team === 'blue' ? 158 : 186;
-    const cy = team === 'blue' ? 185 : 152;
+    const cx = team === 'blue' ? 182 : 204;
+    const cy = team === 'blue' ? 192 : 156;
     return [
       { type: 'melee' as const, x: cx + 6, y: cy - 8 },
       { type: 'melee' as const, x: cx - 6, y: cy - 12 },
@@ -287,8 +288,8 @@ const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') =
     ];
   }
   if (lane === 'BOT') {
-    const cx = team === 'blue' ? 378 : 406;
-    const cy = team === 'blue' ? 416 : 386;
+    const cx = team === 'blue' ? 370 : 388;
+    const cy = team === 'blue' ? 414 : 382;
     return [
       { type: 'melee' as const, x: cx + 10, y: cy - 6 },
       { type: 'melee' as const, x: cx + 10, y: cy + 6 },
