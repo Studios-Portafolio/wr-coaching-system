@@ -5,12 +5,10 @@ import {
   Send,
   Loader2,
   CheckCircle2,
-  LogOut,
   Users,
   Trash2,
   X,
   RefreshCw,
-  Crown,
   Plus,
   Clock,
   Copy,
@@ -22,6 +20,7 @@ import {
 const FETCH_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:4000';
 const TOKEN_KEY = 'wr_coaching_session_token';
 const USER_KEY = 'wr_coaching_session_user';
+const ADMIN_KEY = 'wr_coaching_is_admin';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface AuthGateProps {
@@ -82,42 +81,6 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [generatedCode, setGeneratedCode] = useState<{ code: string; name: string } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  useEffect(() => {
-    const wakeTimer = setTimeout(() => setWakingUp(true), 2800);
-
-    const checkSession = async () => {
-      const token = localStorage.getItem(TOKEN_KEY);
-      if (!token) {
-        clearTimeout(wakeTimer);
-        setChecking(false);
-        return;
-      }
-
-      try {
-        const res = await fetch(`${FETCH_BASE_URL}/api/auth/verify-session`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await res.json();
-        if (res.ok && data.valid) {
-          setAuthenticated(true);
-          setIsAdmin(Boolean(data.isAdmin));
-        } else {
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(USER_KEY);
-        }
-      } catch {
-        // Si el servidor está despertando, no borrar el token de inmediato
-      } finally {
-        clearTimeout(wakeTimer);
-        setWakingUp(false);
-        setChecking(false);
-      }
-    };
-
-    checkSession();
-    return () => clearTimeout(wakeTimer);
-  }, []);
-
   const fetchSessions = async () => {
     const token = localStorage.getItem(TOKEN_KEY);
     if (!token) return;
@@ -136,6 +99,76 @@ export default function AuthGate({ children }: AuthGateProps) {
       setLoadingSessions(false);
     }
   };
+
+  const handleLogout = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(ADMIN_KEY);
+    setAuthenticated(false);
+    setIsAdmin(false);
+    setShowAdminPanel(false);
+    setStep('request');
+    setCode('');
+    setInfo(null);
+    setError(null);
+  };
+
+  useEffect(() => {
+    const wakeTimer = setTimeout(() => setWakingUp(true), 2800);
+
+    const checkSession = async () => {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) {
+        clearTimeout(wakeTimer);
+        setChecking(false);
+        return;
+      }
+
+      try {
+        const res = await fetch(`${FETCH_BASE_URL}/api/auth/verify-session`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (res.ok && data.valid) {
+          const adminFlag = Boolean(data.isAdmin);
+          localStorage.setItem(ADMIN_KEY, adminFlag ? 'true' : 'false');
+          if (data.name) localStorage.setItem(USER_KEY, data.name);
+          setAuthenticated(true);
+          setIsAdmin(adminFlag);
+        } else {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(USER_KEY);
+          localStorage.removeItem(ADMIN_KEY);
+        }
+      } catch {
+        // Si el servidor está despertando, no borrar el token de inmediato
+      } finally {
+        clearTimeout(wakeTimer);
+        setWakingUp(false);
+        setChecking(false);
+      }
+    };
+
+    checkSession();
+    return () => clearTimeout(wakeTimer);
+  }, []);
+
+  // Escuchar eventos globales desde Layout.tsx (Accesos y Salir)
+  useEffect(() => {
+    const onOpenAdmin = () => {
+      setShowAdminPanel(true);
+      setGeneratedCode(null);
+      fetchSessions();
+    };
+    const onLogout = () => handleLogout();
+
+    window.addEventListener('wr:open-admin', onOpenAdmin);
+    window.addEventListener('wr:logout', onLogout);
+    return () => {
+      window.removeEventListener('wr:open-admin', onOpenAdmin);
+      window.removeEventListener('wr:logout', onLogout);
+    };
+  }, []);
 
   const handleExtendSession = async (sessionId: string, days = 30) => {
     const token = localStorage.getItem(TOKEN_KEY);
@@ -223,12 +256,6 @@ export default function AuthGate({ children }: AuthGateProps) {
     } catch {}
   };
 
-  const openAdminPanel = () => {
-    setShowAdminPanel(true);
-    setGeneratedCode(null);
-    fetchSessions();
-  };
-
   const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -269,27 +296,17 @@ export default function AuthGate({ children }: AuthGateProps) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Código inválido.');
 
+      const adminFlag = Boolean(data.isAdmin);
       localStorage.setItem(TOKEN_KEY, data.token);
       localStorage.setItem(USER_KEY, data.name || name);
-      setIsAdmin(Boolean(data.isAdmin));
+      localStorage.setItem(ADMIN_KEY, adminFlag ? 'true' : 'false');
+      setIsAdmin(adminFlag);
       setAuthenticated(true);
     } catch (err: any) {
       setError(err?.message || 'No se pudo validar el código.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    setAuthenticated(false);
-    setIsAdmin(false);
-    setShowAdminPanel(false);
-    setStep('request');
-    setCode('');
-    setInfo(null);
-    setError(null);
   };
 
   const filteredSessions = sessions.filter((s) =>
@@ -317,34 +334,10 @@ export default function AuthGate({ children }: AuthGateProps) {
       <div className="relative h-full w-full">
         {children}
 
-        {/* Botones flotantes (Accesos solo para Admin + Salir) */}
-        <div className="fixed bottom-[76px] right-3 z-40 flex items-center gap-1.5 lg:bottom-4 lg:right-4">
-          {isAdmin && (
-            <button
-              onClick={openAdminPanel}
-              title="Panel de Accesos (Admin)"
-              className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-zinc-900/95 p-2 text-[11px] font-bold text-amber-300 shadow-lg backdrop-blur-md transition hover:border-amber-400 hover:bg-amber-500/15 lg:px-3 lg:py-1.5"
-            >
-              <Crown className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Accesos</span>
-            </button>
-          )}
-
-          <button
-            onClick={handleLogout}
-            title="Cerrar sesión"
-            className="flex items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-900/90 p-2 text-[11px] font-semibold text-zinc-400 shadow-lg backdrop-blur-md transition hover:border-red-500/40 hover:text-red-300 lg:px-3 lg:py-1.5"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">Salir</span>
-          </button>
-        </div>
-
         {/* MODAL PANEL DE ACCESOS PRO (SOLO ADMIN) */}
         {showAdminPanel && isAdmin && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
             <div className="flex max-h-[88dvh] w-full max-w-xl flex-col rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5">
-              {/* Header */}
               <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
@@ -380,7 +373,6 @@ export default function AuthGate({ children }: AuthGateProps) {
                 </div>
               </div>
 
-              {/* Generador instantáneo de código */}
               <form
                 onSubmit={handleGenerateInvite}
                 className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-2.5"
@@ -424,7 +416,6 @@ export default function AuthGate({ children }: AuthGateProps) {
                 </div>
               )}
 
-              {/* Buscador */}
               <div className="relative mb-3">
                 <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                 <input
@@ -450,7 +441,6 @@ export default function AuthGate({ children }: AuthGateProps) {
                 </div>
               )}
 
-              {/* Lista detallada de sesiones */}
               <div className="flex-1 space-y-2 overflow-y-auto pr-1">
                 {loadingSessions ? (
                   <div className="flex items-center justify-center gap-2 py-10 text-xs text-zinc-400">
@@ -537,7 +527,6 @@ export default function AuthGate({ children }: AuthGateProps) {
                           </div>
                         </div>
 
-                        {/* Barra de progreso del mes */}
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                           <div
                             className={`h-full rounded-full transition-all ${barColor}`}
