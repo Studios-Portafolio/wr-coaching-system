@@ -70,6 +70,7 @@ interface ScoutingProfile {
   notes: string;
 }
 
+const DRAFT_TO_SCRIM_KEY = 'wr_hub_draft_to_scrim';
 const ROLES: LaneType[] = ['TOP', 'JG', 'MID', 'ADC', 'SUP'];
 
 const INITIAL_SCRIMS_TEMPLATE: Omit<ScrimMatch, 'id'>[] = [
@@ -282,6 +283,22 @@ export default function ScrimsScouting() {
   const [sBans] = useState<string[]>(['Lulu', 'Thresh']);
   const [sWeakness, setSWeakness] = useState('');
   const [sNotes, setSNotes] = useState('');
+
+  // Precargar composiciones si vienen desde Draft Fearless
+  useEffect(() => {
+    const raw = localStorage.getItem(DRAFT_TO_SCRIM_KEY);
+    if (!raw) return;
+    localStorage.removeItem(DRAFT_TO_SCRIM_KEY);
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed.opponent) setFOpponent(String(parsed.opponent));
+      if (parsed.side === 'red' || parsed.side === 'blue') setFSide(parsed.side);
+      if (Array.isArray(parsed.ourComp)) setFOurComp(normalizeComp(parsed.ourComp));
+      if (Array.isArray(parsed.enemyComp)) setFEnemyComp(normalizeComp(parsed.enemyComp));
+      setActiveTab('scrims');
+      setShowScrimModal(true);
+    } catch {}
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -758,7 +775,6 @@ export default function ScrimsScouting() {
           {/* PESTAÑA 1: HISTORIAL DE SCRIMS */}
           {activeTab === 'scrims' && (
             <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
-              {/* Filtros */}
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                 <div className="relative flex-1 sm:max-w-xs">
                   <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
@@ -814,7 +830,6 @@ export default function ScrimsScouting() {
                 </div>
               </div>
 
-              {/* Lista de Mapas */}
               <div className="space-y-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
                 {scrims.length === 0 ? (
                   <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
@@ -899,7 +914,6 @@ export default function ScrimsScouting() {
                             </div>
                           </div>
 
-                          {/* Composiciones */}
                           <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-end lg:gap-3">
                             <div className="flex items-center gap-1.5">
                               <div className="flex items-center gap-0.5 sm:gap-1">

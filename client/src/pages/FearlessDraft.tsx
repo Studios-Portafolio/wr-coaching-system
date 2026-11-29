@@ -81,6 +81,7 @@ interface MetaTierEntry {
 const ROOM_ID = 'room:draft:main';
 const API_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
 const DRAFT_TO_BOARD_KEY = 'wr_hub_draft_to_board';
+const DRAFT_TO_SCRIM_KEY = 'wr_hub_draft_to_scrim';
 const TURN_SECONDS = 30;
 const LANE_TABS: Array<'ALL' | LaneType> = ['ALL', 'TOP', 'JG', 'MID', 'ADC', 'SUP'];
 const ROLE_LABELS = ['TOP', 'JG', 'MID', 'ADC', 'SUP'];
@@ -252,7 +253,6 @@ export default function FearlessDraft() {
       .catch(() => {});
   }, []);
 
-  // Pool real sincronizado con Supabase (respaldo local si el roster está vacío)
   const teamPoolMap = useMemo(() => {
     const map = new Map<string, { tier: string; owner: string }>();
     rosterPlayers.forEach((p) => {
@@ -421,6 +421,30 @@ export default function FearlessDraft() {
     navigate('/');
   };
 
+  const sendToScrims = () => {
+    if (!hasAnyPick) return;
+    const isRedOurTeam =
+      draft.redTeamName.trim().toUpperCase() === 'NUESTRO EQUIPO' &&
+      draft.blueTeamName.trim().toUpperCase() !== 'NUESTRO EQUIPO';
+
+    const ourSide: TeamSide = isRedOurTeam ? 'red' : 'blue';
+    const opponentRaw = isRedOurTeam ? draft.blueTeamName : draft.redTeamName;
+    const opponent =
+      opponentRaw.trim().toUpperCase() === 'RIVAL' ? '' : opponentRaw.trim();
+
+    localStorage.setItem(
+      DRAFT_TO_SCRIM_KEY,
+      JSON.stringify({
+        opponent,
+        side: ourSide,
+        ourComp: isRedOurTeam ? draft.redPicks : draft.bluePicks,
+        enemyComp: isRedOurTeam ? draft.bluePicks : draft.redPicks,
+        timestamp: Date.now(),
+      })
+    );
+    navigate('/scrims');
+  };
+
   const swapSides = () => {
     updateAndSync({
       ...draft,
@@ -580,14 +604,25 @@ export default function FearlessDraft() {
 
           <div className="flex items-center gap-1 sm:gap-1.5">
             {hasAnyPick && (
-              <button
-                onClick={sendToTacticalBoard}
-                className="flex items-center gap-1 rounded-lg bg-emerald-600/20 px-2 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/40 transition hover:bg-emerald-600/30"
-                title="Enviar campeones elegidos a la Pizarra Táctica"
-              >
-                <MapIcon className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">A Pizarra</span>
-              </button>
+              <>
+                <button
+                  onClick={sendToTacticalBoard}
+                  className="flex items-center gap-1 rounded-lg bg-emerald-600/20 px-2 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/40 transition hover:bg-emerald-600/30"
+                  title="Enviar campeones elegidos a la Pizarra Táctica"
+                >
+                  <MapIcon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">A Pizarra</span>
+                </button>
+
+                <button
+                  onClick={sendToScrims}
+                  className="flex items-center gap-1 rounded-lg bg-amber-500/20 px-2 py-1.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-500/40 transition hover:bg-amber-500/30"
+                  title="Abrir Registrar Scrim con estas composiciones precargadas"
+                >
+                  <BarChart2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">A Scrims</span>
+                </button>
+              </>
             )}
 
             <button
@@ -959,19 +994,28 @@ export default function FearlessDraft() {
           <div className="flex items-center justify-between gap-2 border-t border-zinc-800 pt-2">
             {isDraftComplete ? (
               <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <button
-                  onClick={sendToTacticalBoard}
-                  className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-500"
-                >
-                  <MapIcon className="h-3.5 w-3.5" />
-                  <span>Enviar a Pizarra</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={sendToTacticalBoard}
+                    className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-500"
+                  >
+                    <MapIcon className="h-3.5 w-3.5" />
+                    <span>A Pizarra</span>
+                  </button>
+                  <button
+                    onClick={sendToScrims}
+                    className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-400"
+                  >
+                    <BarChart2 className="h-3.5 w-3.5" />
+                    <span>Guardar en Scrims</span>
+                  </button>
+                </div>
                 {draft.currentGame < maxGames && (
                   <button
                     onClick={advanceToNextGame}
                     className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-violet-500"
                   >
-                    <span>Siguiente Mapa (M{draft.currentGame + 1})</span>
+                    <span>Siguiente (M{draft.currentGame + 1})</span>
                     <ChevronRight className="h-4 w-4" />
                   </button>
                 )}
