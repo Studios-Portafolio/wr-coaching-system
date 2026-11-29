@@ -11,6 +11,7 @@ import {
   Radio,
   Sparkles,
 } from 'lucide-react';
+import { socket } from '../lib/socket';
 
 type ThemeId = 'hextech' | 'worlds' | 'titanium';
 
@@ -25,7 +26,7 @@ const NAV_ITEMS = [
   { to: '/draft', label: 'Draft Fearless', shortLabel: 'Draft', sub: 'Meta Asia · Bo3 / Bo5', icon: Swords },
   { to: '/vods', label: 'Sala VOD', shortLabel: 'VODs', sub: 'Análisis Competitivo', icon: Video },
   { to: '/scrims', label: 'Scrims & Scouting', shortLabel: 'Scrims', sub: 'Macro & Rivales', icon: BarChart3 },
-  { to: '/roster', label: 'Plantilla & Pool', shortLabel: 'Roster', sub: 'Titulares & Tiers', icon: Users },
+  { to: '/roster', label: 'Plantilla & Pool', shortLabel: 'Roster', sub: 'Titulares, Staff & Agenda', icon: Users },
 ];
 
 const format24h = () =>
@@ -42,6 +43,8 @@ export default function Layout() {
   });
 
   const [clock, setClock] = useState(format24h);
+  const [onlineCount, setOnlineCount] = useState(1);
+  const [socketConnected, setSocketConnected] = useState(socket.connected);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -51,6 +54,32 @@ export default function Layout() {
   useEffect(() => {
     const interval = setInterval(() => setClock(format24h()), 15000);
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const onConnect = () => {
+      setSocketConnected(true);
+      socket.emit('presence:ping');
+    };
+    const onDisconnect = () => setSocketConnected(false);
+    const onPresence = (count: number) => {
+      if (typeof count === 'number' && count >= 1) setOnlineCount(count);
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('presence:count', onPresence);
+
+    if (socket.connected) {
+      setSocketConnected(true);
+      socket.emit('presence:ping');
+    }
+
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('presence:count', onPresence);
+    };
   }, []);
 
   const cycleTheme = () => {
@@ -66,7 +95,7 @@ export default function Layout() {
       translate="no"
       className="notranslate flex h-[100dvh] w-screen flex-col overflow-hidden text-slate-100 lg:flex-row"
     >
-      {/* HEADER MÓVIL (visible solo en pantallas pequeñas) */}
+      {/* HEADER MÓVIL */}
       <header
         className="flex shrink-0 items-center justify-between border-b px-3 py-2 backdrop-blur-2xl lg:hidden"
         style={{
@@ -88,11 +117,17 @@ export default function Layout() {
           <div>
             <h1 className="text-xs font-extrabold tracking-tight text-white">WR ESPORTS</h1>
             <p
-              className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-widest"
+              className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider"
               style={{ color: 'var(--accent-text)' }}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>COACHING OS</span>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  socketConnected ? 'bg-emerald-400' : 'animate-pulse bg-amber-400'
+                }`}
+              />
+              <span>
+                {socketConnected ? `${onlineCount} en vivo` : 'Conectando...'}
+              </span>
             </p>
           </div>
         </div>
@@ -116,7 +151,7 @@ export default function Layout() {
         </div>
       </header>
 
-      {/* SIDEBAR PC (oculto en móvil, visible desde lg) */}
+      {/* SIDEBAR PC */}
       <aside
         className="relative hidden w-64 shrink-0 flex-col justify-between border-r p-4 backdrop-blur-2xl lg:flex"
         style={{
@@ -126,7 +161,6 @@ export default function Layout() {
         }}
       >
         <div>
-          {/* Branding */}
           <div className="mb-6 flex items-center justify-between gap-2 px-0.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <div
@@ -159,7 +193,6 @@ export default function Layout() {
             </span>
           </div>
 
-          {/* Navegación */}
           <div className="mb-2 px-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
             Módulos
           </div>
@@ -285,14 +318,32 @@ export default function Layout() {
             }}
           >
             <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                  socketConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}
+              />
+              <span
+                className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
+                  socketConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}
+              />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-slate-100">Modo Coach Activo</p>
+              <p className="truncate text-xs font-bold text-slate-100">
+                {socketConnected ? 'Sala Sincronizada' : 'Despertando servidor...'}
+              </p>
               <p className="flex items-center gap-1 truncate text-[10px] text-slate-400">
-                <Radio className="h-2.5 w-2.5 shrink-0 text-emerald-400" />
-                <span>Sala sincronizada en vivo</span>
+                <Radio
+                  className={`h-2.5 w-2.5 shrink-0 ${
+                    socketConnected ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                />
+                <span>
+                  {socketConnected
+                    ? `${onlineCount} ${onlineCount === 1 ? 'conectado' : 'conectados'} en vivo`
+                    : 'Reconectando en vivo...'}
+                </span>
               </p>
             </div>
           </div>
@@ -304,7 +355,7 @@ export default function Layout() {
         <Outlet />
       </main>
 
-      {/* BARRA INFERIOR MÓVIL (solo visible en pantallas < lg) */}
+      {/* BARRA INFERIOR MÓVIL */}
       <nav
         className="grid shrink-0 grid-cols-5 border-t px-1 py-1.5 backdrop-blur-2xl lg:hidden"
         style={{

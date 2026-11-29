@@ -13,8 +13,10 @@ const server = http.createServer(app);
 const prisma = new PrismaClient();
 
 const ADMIN_EMAIL = 'ellocodeguanabano2@gmail.com';
+const ADMIN_CODE = String(process.env.ADMIN_CODE || '90909').trim();
 const AUTH_CODE_KEY = '__AUTH_CODE__';
 const AUTH_SESSION_KEY = '__AUTH_SESSION__';
+const SCHEDULE_STORAGE_KEY = '__TEAM_SCHEDULE__';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const FIFTEEN_MINS_MS = 15 * 60 * 1000;
 
@@ -239,8 +241,32 @@ function parseYouTubeRss(xml: string): ChannelVideo[] {
 const normalizeChampKey = (raw: string) =>
   raw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 
+// Helper para validar sesión de Administrador en el servidor
+async function verifyAdminRequest(req: express.Request): Promise<{
+  ok: boolean;
+  token?: string;
+}> {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { ok: false };
+
+  const session = await prisma.vodNote.findFirst({
+    where: { videoId: AUTH_SESSION_KEY, tag: token },
+  });
+  if (!session) return { ok: false };
+
+  try {
+    const parsed = JSON.parse(session.text);
+    if (parsed.role === 'admin' && Date.now() <= Number(parsed.expiresAt || 0)) {
+      return { ok: true, token };
+    }
+  } catch {}
+
+  return { ok: false };
+}
+
 // ==========================================
-// AUTENTICACIÓN PRIVADA (HTTPS WEBHOOK + 30 DÍAS)
+// AUTENTICACIÓN PRIVADA (ADMIN + 30 DÍAS)
 // ==========================================
 app.post('/api/auth/request-code', async (req, res) => {
   try {
@@ -278,9 +304,9 @@ app.post('/api/auth/request-code', async (req, res) => {
           <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #facc15;">${code}</span>
         </div>
         <p style="margin: 0; font-size: 12px; color: #a1a1aa;">
-          • Si apruebas su acceso, envíale este código de 5 dígitos.<br/>
-          • El código expira en 15 minutos y le dará acceso por 30 días.<br/>
-          • Si no reconoces a esta persona, simplemente ignora este correo.
+- Si apruebas su acceso, envíale este código de 5 dígitos.<br/>
+- El código expira en 15 minutos y le dará acceso por 30 días.<br/>
+- Si no reconoces a esta persona, simplemente ignora este correo.
         </p>
       </div>
     `;
@@ -313,6 +339,35 @@ app.post('/api/auth/verify-code', async (req, res) => {
       return res.status(400).json({ error: 'El código debe tener exactamente 5 números.' });
     }
 
+    // 1. Verificar si es el Código Maestro de Admin
+    if (code === ADMIN_CODE) {
+      const token = crypto.randomBytes(32).toString('hex');
+      const sessionExpiresAt = Date.now() + THIRTY_DAYS_MS;
+
+      await prisma.vodNote.create({
+        data: {
+          videoId: AUTH_SESSION_KEY,
+          time: sessionExpiresAt,
+          tag: token,
+          text: JSON.stringify({
+            name: 'Admin (Coach)',
+            role: 'admin',
+            createdAt: Date.now(),
+            expiresAt: sessionExpiresAt,
+          }),
+        },
+      });
+
+      return res.json({
+        ok: true,
+        token,
+        name: 'Admin (Coach)',
+        isAdmin: true,
+        expiresAt: sessionExpiresAt,
+      });
+    }
+
+    // 2. Flujo normal de código temporal de 5 dígitos
     const record = await prisma.vodNote.findFirst({
       where: { videoId: AUTH_CODE_KEY, tag: code },
       orderBy: { createdAt: 'desc' },
@@ -341,7 +396,12 @@ app.post('/api/auth/verify-code', async (req, res) => {
         videoId: AUTH_SESSION_KEY,
         time: sessionExpiresAt,
         tag: token,
-        text: JSON.stringify({ name: parsed.name, expiresAt: sessionExpiresAt }),
+        text: JSON.stringify({
+          name: parsed.name,
+          role: 'user',
+          createdAt: Date.now(),
+          expiresAt: sessionExpiresAt,
+        }),
       },
     });
 
@@ -349,6 +409,7 @@ app.post('/api/auth/verify-code', async (req, res) => {
       ok: true,
       token,
       name: parsed.name,
+      isAdmin: false,
       expiresAt: sessionExpiresAt,
     });
   } catch (err) {
@@ -372,7 +433,11 @@ app.get('/api/auth/verify-session', async (req, res) => {
       return res.status(401).json({ valid: false });
     }
 
-    let parsed: { name: string; expiresAt: number } = { name: 'Usuario', expiresAt: 0 };
+    let parsed: { name: string; role?: string; expiresAt: number } = {
+      name: 'Usuario',
+      role: 'user',
+      expiresAt: 0,
+    };
     try {
       parsed = JSON.parse(session.text);
     } catch {}
@@ -382,9 +447,131 @@ app.get('/api/auth/verify-session', async (req, res) => {
       return res.status(401).json({ valid: false, error: 'Tu acceso mensual ha expirado.' });
     }
 
-    res.json({ valid: true, name: parsed.name, expiresAt: parsed.expiresAt });
+    res.json({
+      valid: true,
+      name: parsed.name,
+      isAdmin: parsed.role === 'admin',
+      expiresAt: parsed.expiresAt,
+    });
   } catch (err) {
     res.status(500).json({ valid: false, error: (err as Error).message });
+  }
+});
+
+// Panel de Accesos (Solo Admin)
+app.get('/api/auth/sessions', async (req, res) => {
+  try {
+    const auth = await verifyAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(403).json({ error: 'Acceso solo para Administrador.' });
+    }
+
+    const rows = await prisma.vodNote.findMany({
+      where: { videoId: AUTH_SESSION_KEY },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const now = Date.now();
+    const activeSessions = [];
+
+    for (const row of rows) {
+      let parsed: { name?: string; role?: string; expiresAt?: number; createdAt?: number } = {};
+      try {
+        parsed = JSON.parse(row.text);
+      } catch {}
+
+      const expiresAt = Number(parsed.expiresAt || row.time || 0);
+      if (now > expiresAt) {
+        await prisma.vodNote.delete({ where: { id: row.id } }).catch(() => {});
+        continue;
+      }
+
+      activeSessions.push({
+        id: row.id,
+        name: parsed.name || 'Usuario',
+        isAdmin: parsed.role === 'admin',
+        createdAt: parsed.createdAt || new Date(row.createdAt).getTime(),
+        expiresAt,
+        isCurrent: row.tag === auth.token,
+      });
+    }
+
+    res.json(activeSessions);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.delete('/api/auth/sessions/:id', async (req, res) => {
+  try {
+    const auth = await verifyAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(403).json({ error: 'Acceso solo para Administrador.' });
+    }
+
+    await prisma.vodNote.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// ==========================================
+// AGENDA SEMANAL DEL MANAGER (SUPABASE)
+// ==========================================
+app.get('/api/schedule', async (_req, res) => {
+  try {
+    const rows = await prisma.vodNote.findMany({
+      where: { videoId: SCHEDULE_STORAGE_KEY },
+      orderBy: { createdAt: 'asc' },
+    });
+    const events = rows
+      .map((row) => {
+        try {
+          const parsed = JSON.parse(row.text);
+          return { ...parsed, id: String(row.id) };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    res.json(events);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/schedule', async (req, res) => {
+  try {
+    const { day, time, type, title, opponent, notes } = req.body;
+    const payload = {
+      day: String(day || 'Lunes'),
+      time: String(time || '20:00'),
+      type: String(type || 'Scrim'),
+      title: String(title || 'Bloque de Entrenamiento'),
+      opponent: String(opponent || ''),
+      notes: String(notes || ''),
+    };
+    const created = await prisma.vodNote.create({
+      data: {
+        videoId: SCHEDULE_STORAGE_KEY,
+        time: 0,
+        tag: payload.day,
+        text: JSON.stringify(payload),
+      },
+    });
+    res.status(201).json({ ...payload, id: String(created.id) });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.delete('/api/schedule/:id', async (req, res) => {
+  try {
+    await prisma.vodNote.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
   }
 });
 
@@ -811,7 +998,7 @@ app.get('/api/vods', async (_req, res) => {
     const items = await prisma.vodNote.findMany({
       where: {
         NOT: {
-          videoId: { in: [AUTH_CODE_KEY, AUTH_SESSION_KEY] },
+          videoId: { in: [AUTH_CODE_KEY, AUTH_SESSION_KEY, SCHEDULE_STORAGE_KEY] },
         },
       },
       orderBy: { createdAt: 'asc' },
@@ -906,10 +1093,19 @@ app.delete('/api/vod-notes/:id', async (req, res) => {
 });
 
 // ==========================================
-// SOCKET.IO (TIEMPO REAL)
+// SOCKET.IO (TIEMPO REAL + PRESENCIA)
 // ==========================================
+const broadcastOnlineCount = () => {
+  io.emit('presence:count', io.engine.clientsCount);
+};
+
 io.on('connection', (socket) => {
   console.log(`[Socket] Usuario conectado: ${socket.id}`);
+  broadcastOnlineCount();
+
+  socket.on('presence:ping', () => {
+    socket.emit('presence:count', io.engine.clientsCount);
+  });
 
   socket.on('room:join', (roomId: string) => {
     socket.join(roomId);
@@ -930,6 +1126,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     console.log(`[Socket] Usuario desconectado: ${socket.id}`);
+    broadcastOnlineCount();
   });
 });
 
