@@ -7,14 +7,14 @@ import {
   BarChart3,
   Users,
   Shield,
-  Palette,
-  Radio,
-  Sparkles,
   Crown,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   Clock,
+  ChevronRight,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { socket } from '../lib/socket';
 
@@ -27,11 +27,42 @@ const THEMES: Array<{ id: ThemeId; name: string; dot: string; ring: string }> = 
 ];
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Pizarra Táctica', shortLabel: 'Pizarra', sub: 'Playbook 3D & Rotaciones', icon: Map, end: true },
-  { to: '/draft', label: 'Draft Fearless', shortLabel: 'Draft', sub: 'Meta Asia · Bo3 / Bo5', icon: Swords },
-  { to: '/vods', label: 'Sala VOD', shortLabel: 'VODs', sub: 'Streams & Análisis', icon: Video },
-  { to: '/scrims', label: 'Scrims & Scouting', shortLabel: 'Scrims', sub: 'Macro & Rivales', icon: BarChart3 },
-  { to: '/roster', label: 'Plantilla & Pool', shortLabel: 'Roster', sub: 'Titulares, Staff & Agenda', icon: Users },
+  {
+    to: '/',
+    label: 'Pizarra Táctica',
+    shortLabel: 'Pizarra',
+    sub: 'Playbook 3D & Rotaciones',
+    icon: Map,
+    end: true,
+  },
+  {
+    to: '/draft',
+    label: 'Draft Fearless',
+    shortLabel: 'Draft',
+    sub: 'Meta Asia · Bo3 / Bo5',
+    icon: Swords,
+  },
+  {
+    to: '/vods',
+    label: 'Sala VOD',
+    shortLabel: 'VODs',
+    sub: 'Streams & Análisis',
+    icon: Video,
+  },
+  {
+    to: '/scrims',
+    label: 'Scrims & Scouting',
+    shortLabel: 'Scrims',
+    sub: 'Macro & Rivales',
+    icon: BarChart3,
+  },
+  {
+    to: '/roster',
+    label: 'Plantilla & Pool',
+    shortLabel: 'Roster',
+    sub: 'Titulares, Staff & Agenda',
+    icon: Users,
+  },
 ];
 
 const format24h = () =>
@@ -56,12 +87,13 @@ export default function Layout() {
 
   const userName = localStorage.getItem('wr_coaching_session_user') || 'Coach';
   const isAdmin = localStorage.getItem('wr_coaching_is_admin') === 'true';
-  const userInitials = userName
-    .split(/[\s#]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((s) => s[0]?.toUpperCase())
-    .join('') || 'WR';
+  const userInitials =
+    userName
+      .split(/[\s#]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s) => s[0]?.toUpperCase())
+      .join('') || 'WR';
 
   const currentNav =
     NAV_ITEMS.find((item) =>
@@ -119,21 +151,20 @@ export default function Layout() {
   return (
     <div
       translate="no"
-      className="notranslate flex h-[100dvh] w-screen flex-col overflow-hidden text-slate-100 lg:flex-row"
+      className="notranslate flex h-[100dvh] w-screen flex-col overflow-hidden bg-zinc-950 text-slate-100 lg:flex-row"
     >
       {/* HEADER MÓVIL */}
       <header
-        className="flex shrink-0 items-center justify-between border-b px-3 py-2 backdrop-blur-2xl lg:hidden"
+        className="flex shrink-0 items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5 backdrop-blur-2xl lg:hidden"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 92%, transparent)',
-          borderColor: 'var(--border-subtle)',
+          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 88%, transparent)',
         }}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border shadow-sm"
             style={{
-              backgroundColor: 'var(--accent-soft)',
+              background: 'linear-gradient(135deg, var(--accent-soft), rgba(255,255,255,0.03))',
               borderColor: 'var(--border-accent)',
               color: 'var(--accent-text)',
             }}
@@ -144,10 +175,7 @@ export default function Layout() {
             <h1 className="truncate text-xs font-extrabold tracking-tight text-white">
               WR ESPORTS
             </h1>
-            <p
-              className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider"
-              style={{ color: 'var(--accent-text)' }}
-            >
+            <p className="flex items-center gap-1.5 text-[10px] font-medium text-slate-400">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   socketConnected ? 'bg-emerald-400' : 'animate-pulse bg-amber-400'
@@ -161,7 +189,7 @@ export default function Layout() {
         <div className="flex items-center gap-1.5">
           <button
             onClick={cycleTheme}
-            className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10px] font-semibold text-slate-200 active:scale-95"
+            className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-slate-200 transition active:scale-95"
             title="Cambiar tema visual"
           >
             <span
@@ -174,7 +202,7 @@ export default function Layout() {
           {isAdmin && (
             <button
               onClick={openAdminPanel}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-amber-500/35 bg-amber-500/15 text-amber-300"
               title="Panel de Accesos (Admin)"
             >
               <Crown className="h-3.5 w-3.5" />
@@ -183,7 +211,7 @@ export default function Layout() {
 
           <button
             onClick={triggerLogout}
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 hover:border-red-500/40 hover:text-red-300"
+            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-slate-400 transition hover:border-red-500/40 hover:text-red-300"
             title="Cerrar sesión"
           >
             <LogOut className="h-3.5 w-3.5" />
@@ -191,47 +219,43 @@ export default function Layout() {
         </div>
       </header>
 
-      {/* SIDEBAR PC (Colapsable y elegante) */}
+      {/* SIDEBAR PC (Minimalista, limpio y colapsable) */}
       <aside
-        className={`relative hidden shrink-0 flex-col justify-between border-r p-3 backdrop-blur-2xl transition-all duration-200 lg:flex ${
-          collapsed ? 'w-[76px]' : 'w-64 p-4'
+        className={`relative hidden shrink-0 flex-col justify-between border-r border-white/[0.06] backdrop-blur-2xl transition-all duration-300 lg:flex ${
+          collapsed ? 'w-[74px] px-2.5 py-3.5' : 'w-[244px] px-3.5 py-4'
         }`}
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 86%, transparent)',
-          borderColor: 'var(--border-subtle)',
-          boxShadow: 'inset -1px 0 0 0 var(--border-highlight)',
+          background:
+            'linear-gradient(180deg, color-mix(in srgb, var(--bg-surface) 92%, transparent) 0%, rgba(9,9,11,0.96) 100%)',
         }}
       >
+        {/* Top: Marca + Navegación */}
         <div>
-          {/* Logo + Botón Colapsar */}
           <div
-            className={`mb-5 flex items-center ${
-              collapsed ? 'justify-center' : 'justify-between'
-            } gap-2`}
+            className={`mb-6 flex items-center ${
+              collapsed ? 'justify-center' : 'justify-between px-1'
+            }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <div
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border shadow-lg"
                 style={{
-                  backgroundColor: 'var(--accent-soft)',
+                  background:
+                    'linear-gradient(135deg, var(--accent-soft), rgba(255,255,255,0.02))',
                   borderColor: 'var(--border-accent)',
                   color: 'var(--accent-text)',
-                  boxShadow: '0 0 24px -6px var(--border-accent)',
+                  boxShadow: '0 8px 24px -8px var(--border-accent)',
                 }}
               >
-                <Shield className="h-4.5 w-4.5" />
+                <Shield className="h-4 w-4" />
               </div>
               {!collapsed && (
                 <div className="min-w-0">
                   <h1 className="truncate text-[13px] font-extrabold tracking-tight text-white">
                     WR ESPORTS
                   </h1>
-                  <p
-                    className="flex items-center gap-1 whitespace-nowrap text-[9px] font-bold uppercase tracking-widest"
-                    style={{ color: 'var(--accent-text)' }}
-                  >
-                    <Sparkles className="h-2.5 w-2.5 shrink-0" />
-                    <span>COACHING OS</span>
+                  <p className="truncate text-[10px] font-semibold tracking-wider text-slate-400">
+                    COACHING OS
                   </p>
                 </div>
               )}
@@ -240,8 +264,8 @@ export default function Layout() {
             {!collapsed && (
               <button
                 onClick={() => setCollapsed(true)}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
-                title="Contraer menú"
+                className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white/[0.06] hover:text-slate-200"
+                title="Contraer barra lateral"
               >
                 <PanelLeftClose className="h-4 w-4" />
               </button>
@@ -251,20 +275,20 @@ export default function Layout() {
           {collapsed && (
             <button
               onClick={() => setCollapsed(false)}
-              className="mb-4 flex w-full items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] py-2 text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
-              title="Expandir menú"
+              className="mb-4 flex w-full items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.03] py-2 text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
+              title="Expandir barra lateral"
             >
               <PanelLeftOpen className="h-4 w-4" />
             </button>
           )}
 
           {!collapsed && (
-            <div className="mb-2 px-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
-              Módulos
+            <div className="mb-2.5 px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+              Navegación
             </div>
           )}
 
-          <nav className="space-y-1.5">
+          <nav className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               return (
@@ -275,58 +299,57 @@ export default function Layout() {
                   title={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
                     `group relative flex items-center ${
-                      collapsed ? 'justify-center px-2' : 'gap-3 px-3'
-                    } rounded-xl border py-2.5 transition-all ${
+                      collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-2.5 py-2'
+                    } rounded-xl border transition-all duration-200 ${
                       isActive
-                        ? 'shadow-lg'
-                        : 'border-transparent text-slate-400 hover:border-white/[0.06] hover:bg-white/[0.04] hover:text-slate-100'
+                        ? 'text-white shadow-sm'
+                        : 'border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
                     }`
                   }
                   style={({ isActive }) =>
                     isActive
                       ? {
-                          backgroundColor: 'var(--accent-soft)',
+                          background:
+                            'linear-gradient(90deg, var(--accent-soft) 0%, rgba(255,255,255,0.02) 100%)',
                           borderColor: 'var(--border-accent)',
-                          color: '#ffffff',
-                          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12)',
                         }
                       : undefined
                   }
                 >
                   {({ isActive }) => (
                     <>
-                      {isActive && (
-                        <span
-                          className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full"
-                          style={{
-                            backgroundColor: 'var(--accent-primary)',
-                            boxShadow: '0 0 12px var(--accent-primary)',
-                          }}
-                        />
-                      )}
                       <div
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
                           isActive
-                            ? 'bg-white/[0.10]'
+                            ? 'bg-white/[0.10] shadow-inner'
                             : 'bg-white/[0.03] group-hover:bg-white/[0.07]'
                         }`}
                       >
                         <Icon
-                          className="h-4 w-4 transition"
-                          style={{
-                            color: isActive ? 'var(--accent-text)' : undefined,
-                          }}
+                          className="h-4 w-4"
+                          style={{ color: isActive ? 'var(--accent-text)' : undefined }}
                         />
                       </div>
+
                       {!collapsed && (
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-bold leading-tight">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12.5px] font-semibold leading-tight">
                             {item.label}
                           </p>
                           <p className="mt-0.5 truncate text-[10px] text-slate-500">
                             {item.sub}
                           </p>
                         </div>
+                      )}
+
+                      {!collapsed && isActive && (
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: 'var(--accent-primary)',
+                            boxShadow: '0 0 10px var(--accent-primary)',
+                          }}
+                        />
                       )}
                     </>
                   )}
@@ -336,66 +359,16 @@ export default function Layout() {
           </nav>
         </div>
 
-        {/* Footer del Sidebar: Temas + Tarjeta de Perfil/Sesión */}
-        <div className="space-y-2.5">
-          {!collapsed && (
-            <div
-              className="rounded-xl border p-2.5"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--bg-base) 74%, transparent)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'inset 0 1px 0 var(--border-highlight)',
-              }}
-            >
-              <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                <Palette className="h-3 w-3" style={{ color: 'var(--accent-text)' }} />
-                <span>Estilo Visual</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {THEMES.map((t) => {
-                  const active = theme === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => setTheme(t.id)}
-                      className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-semibold transition ${
-                        active
-                          ? 'text-white'
-                          : 'border-transparent bg-white/[0.03] text-slate-400 hover:bg-white/[0.07] hover:text-slate-200'
-                      }`}
-                      style={
-                        active
-                          ? {
-                              borderColor: t.ring,
-                              backgroundColor: 'rgba(255,255,255,0.08)',
-                            }
-                          : undefined
-                      }
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: t.dot }}
-                      />
-                      <span>{t.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Tarjeta de Usuario + Accesos + Salir (sin solapar el contenido) */}
+        {/* Bottom: Perfil limpio + acciones integradas */}
+        <div className="border-t border-white/[0.06] pt-3">
           <div
-            className="rounded-xl border p-2.5"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--bg-base) 78%, transparent)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'inset 0 1px 0 var(--border-highlight)',
-            }}
+            className={`flex items-center ${
+              collapsed ? 'flex-col gap-2' : 'justify-between gap-2 rounded-xl bg-white/[0.025] p-2'
+            }`}
           >
-            <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
+            <div className="flex min-w-0 items-center gap-2.5">
               <div
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[11px] font-extrabold"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[11px] font-extrabold"
                 style={{
                   backgroundColor: 'var(--accent-soft)',
                   borderColor: 'var(--border-accent)',
@@ -407,142 +380,133 @@ export default function Layout() {
               </div>
 
               {!collapsed && (
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <p className="truncate text-xs font-bold text-slate-100">{userName}</p>
-                    {isAdmin && (
-                      <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[8px] font-extrabold text-amber-300">
-                        ADMIN
-                      </span>
-                    )}
+                    <p className="truncate text-xs font-bold text-white">{userName}</p>
                   </div>
-                  <p className="flex items-center gap-1 truncate text-[10px] text-slate-400">
-                    <Radio
-                      className={`h-2.5 w-2.5 shrink-0 ${
-                        socketConnected ? 'text-emerald-400' : 'text-amber-400'
-                      }`}
-                    />
-                    <span>
-                      {socketConnected
-                        ? `${onlineCount} ${onlineCount === 1 ? 'en vivo' : 'en vivo'}`
-                        : 'Reconectando...'}
-                    </span>
+                  <p className="text-[10px] font-medium text-slate-400">
+                    {isAdmin ? 'Administrador' : 'Miembro'}
                   </p>
                 </div>
               )}
             </div>
 
-            {!collapsed && (
-              <div className={`mt-2.5 grid gap-1.5 ${isAdmin ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                {isAdmin && (
-                  <button
-                    onClick={openAdminPanel}
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 py-1.5 text-[11px] font-bold text-amber-300 transition hover:bg-amber-500/20"
-                  >
-                    <Crown className="h-3.5 w-3.5" />
-                    <span>Accesos</span>
-                  </button>
-                )}
+            <div className={`flex items-center gap-1 ${collapsed ? 'flex-col' : ''}`}>
+              {isAdmin && (
                 <button
-                  onClick={triggerLogout}
-                  className="flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] py-1.5 text-[11px] font-semibold text-slate-300 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
+                  onClick={openAdminPanel}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 transition hover:bg-amber-500/20"
+                  title="Panel de Accesos (Admin)"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Salir</span>
+                  <Crown className="h-3.5 w-3.5" />
                 </button>
-              </div>
-            )}
+              )}
+              <button
+                onClick={triggerLogout}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.03] text-slate-400 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
+                title="Cerrar sesión"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
 
-      {/* COLUMNA DERECHA: TOPBAR GLOBAL (PC) + CONTENIDO */}
+      {/* COLUMNA DERECHA: TOPBAR GLOBAL + CONTENIDO */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {/* TOPBAR GLOBAL PC */}
         <header
-          className="hidden shrink-0 items-center justify-between border-b px-5 py-2.5 backdrop-blur-2xl lg:flex"
+          className="hidden h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-5 backdrop-blur-2xl lg:flex"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--bg-surface) 72%, transparent)',
-            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'color-mix(in srgb, var(--bg-surface) 65%, transparent)',
           }}
         >
-          <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-7 w-7 items-center justify-center rounded-lg border"
-              style={{
-                backgroundColor: 'var(--accent-soft)',
-                borderColor: 'var(--border-accent)',
-                color: 'var(--accent-text)',
-              }}
-            >
-              <CurrentIcon className="h-3.5 w-3.5" />
+          {/* Breadcrumb del módulo */}
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-500">WR Esports</span>
+            <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
+            <div className="flex items-center gap-2">
+              <CurrentIcon
+                className="h-3.5 w-3.5"
+                style={{ color: 'var(--accent-text)' }}
+              />
+              <span className="font-bold text-white">{currentNav.label}</span>
             </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-xs font-extrabold tracking-tight text-white">
-                {currentNav.label}
-              </span>
-              <span className="text-[11px] text-slate-500">· {currentNav.sub}</span>
-            </div>
+            <span className="ml-1 rounded-full border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 text-[10px] font-medium text-slate-400">
+              {currentNav.sub}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-semibold text-slate-300">
-              <span className="relative flex h-2 w-2">
-                <span
-                  className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                    socketConnected ? 'bg-emerald-400' : 'bg-amber-400'
-                  }`}
-                />
-                <span
-                  className={`relative inline-flex h-2 w-2 rounded-full ${
-                    socketConnected ? 'bg-emerald-400' : 'bg-amber-400'
-                  }`}
-                />
-              </span>
+          {/* Controles derechos: Temas + Estado en vivo + Reloj */}
+          <div className="flex items-center gap-2.5">
+            {/* Selector de tema minimalista */}
+            <div className="flex items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.03] p-1">
+              {THEMES.map((t) => {
+                const active = theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setTheme(t.id)}
+                    title={`Tema ${t.name}`}
+                    className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                      active
+                        ? 'bg-white/[0.10] text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{
+                        backgroundColor: t.dot,
+                        boxShadow: active ? `0 0 8px ${t.dot}` : undefined,
+                      }}
+                    />
+                    {active && <span>{t.name}</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="h-4 w-px bg-white/[0.08]" />
+
+            {/* Estado en vivo */}
+            <div
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                socketConnected
+                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                  : 'border-amber-500/25 bg-amber-500/10 text-amber-300'
+              }`}
+            >
+              {socketConnected ? (
+                <Wifi className="h-3 w-3" />
+              ) : (
+                <WifiOff className="h-3 w-3 animate-pulse" />
+              )}
               <span>
-                {socketConnected ? `${onlineCount} en vivo` : 'Despertando...'}
+                {socketConnected ? `${onlineCount} en vivo` : 'Conectando...'}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] font-bold text-slate-300">
-              <Clock className="h-3 w-3 text-slate-400" />
+            {/* Reloj */}
+            <div className="flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-300">
+              <Clock className="h-3 w-3 text-slate-500" />
               <span>{clock}</span>
             </div>
-
-            {collapsed && isAdmin && (
-              <button
-                onClick={openAdminPanel}
-                className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-300 transition hover:bg-amber-500/25"
-              >
-                <Crown className="h-3.5 w-3.5" />
-                <span>Accesos</span>
-              </button>
-            )}
-
-            {collapsed && (
-              <button
-                onClick={triggerLogout}
-                className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-red-500/40 hover:text-red-300"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>Salir</span>
-              </button>
-            )}
           </div>
         </header>
 
         {/* ÁREA PRINCIPAL */}
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-3 lg:overflow-hidden lg:p-4">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-3 lg:overflow-hidden lg:p-3.5">
           <Outlet />
         </main>
       </div>
 
       {/* BARRA INFERIOR MÓVIL */}
       <nav
-        className="grid shrink-0 grid-cols-5 border-t px-1 py-1.5 backdrop-blur-2xl lg:hidden"
+        className="grid shrink-0 grid-cols-5 border-t border-white/[0.07] px-1.5 py-1.5 backdrop-blur-2xl lg:hidden"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
-          borderColor: 'var(--border-subtle)',
           paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))',
         }}
       >
@@ -555,15 +519,15 @@ export default function Layout() {
               end={item.end}
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 transition ${
-                  isActive ? 'text-white' : 'text-slate-400'
+                  isActive ? 'text-white' : 'text-slate-500'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
                   <div
-                    className={`flex h-7 w-10 items-center justify-center rounded-lg transition ${
-                      isActive ? 'bg-white/10' : ''
+                    className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
+                      isActive ? 'shadow-sm' : ''
                     }`}
                     style={
                       isActive
