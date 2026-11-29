@@ -119,6 +119,7 @@ interface SavedPlay {
 
 const ROOM_ID = 'room:board:main';
 const LOGICAL_SIZE = 560;
+const DEFAULT_ZOOM = 1.26;
 const LANE_TABS: Array<'ALL' | LaneType> = ['ALL', 'TOP', 'JG', 'MID', 'ADC', 'SUP'];
 const PLAY_CATEGORIES: PlayCategory[] = ['Early', 'Dragón', 'Barón', 'Siege', 'Teamfight'];
 
@@ -130,7 +131,6 @@ const CATEGORY_STYLES: Record<PlayCategory, string> = {
   Teamfight: 'border-red-500/30 bg-red-500/15 text-red-300',
 };
 
-// Coordenadas calibradas para el área jugable interna del nuevo mapa
 const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: number }> = [
   // Lado Azul
   { id: 'bt-top-1', team: 'blue', x: 152, y: 218 },
@@ -269,6 +269,11 @@ const distToSegment = (
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 };
 
+const getCenteredPos = (size: number, zoomLevel: number) => ({
+  x: -((size * zoomLevel - size) / 2),
+  y: -((size * zoomLevel - size) / 2) - size * 0.025,
+});
+
 const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') => {
   if (lane === 'TOP') {
     const cx = team === 'blue' ? 158 : 186;
@@ -360,11 +365,10 @@ function ChampionTokenNode({
         if (!wasDragged.current) onSelect();
       }}
     >
-      {/* Sombra de elevación 3D */}
       {is3D && (
         <Circle
           y={7}
-          radius={15}
+          radius={14}
           fill="rgba(0,0,0,0.65)"
           scaleY={0.55}
         />
@@ -375,22 +379,22 @@ function ChampionTokenNode({
           <Group
             y={is3D ? -3 : 0}
             clipFunc={(ctx) => {
-              ctx.arc(0, 0, 15, 0, Math.PI * 2, false);
+              ctx.arc(0, 0, 14.5, 0, Math.PI * 2, false);
             }}
           >
-            <KonvaImage image={avatar} x={-15} y={-15} width={30} height={30} />
+            <KonvaImage image={avatar} x={-14.5} y={-14.5} width={29} height={29} />
           </Group>
           <Circle
             y={is3D ? -3 : 0}
-            radius={15}
+            radius={14.5}
             stroke={isSelected ? '#facc15' : teamColor}
-            strokeWidth={isSelected ? 3.2 : 2.6}
-            shadowBlur={is3D ? 14 : 8}
+            strokeWidth={isSelected ? 3 : 2.5}
+            shadowBlur={is3D ? 12 : 8}
             shadowColor="rgba(0,0,0,0.9)"
           />
           <Rect
             x={-12}
-            y={is3D ? 8 : 11}
+            y={is3D ? 8 : 10.5}
             width={24}
             height={10}
             fill={teamColor}
@@ -403,7 +407,7 @@ function ChampionTokenNode({
             fontStyle="bold"
             width={24}
             offsetX={12}
-            y={is3D ? 9.5 : 12.5}
+            y={is3D ? 9.5 : 12}
             align="center"
           />
         </>
@@ -411,11 +415,11 @@ function ChampionTokenNode({
         <>
           <Circle
             y={is3D ? -3 : 0}
-            radius={15}
+            radius={14.5}
             fill={teamColor}
             stroke={isSelected ? '#facc15' : '#fafafa'}
-            strokeWidth={isSelected ? 3.2 : 2}
-            shadowBlur={is3D ? 14 : 8}
+            strokeWidth={isSelected ? 3 : 2}
+            shadowBlur={is3D ? 12 : 8}
             shadowColor="rgba(0,0,0,0.85)"
           />
           <Text
@@ -424,8 +428,8 @@ function ChampionTokenNode({
             fill="#ffffff"
             fontSize={8.5}
             fontStyle="bold"
-            width={30}
-            offsetX={15}
+            width={29}
+            offsetX={14.5}
             offsetY={4}
             align="center"
           />
@@ -448,16 +452,14 @@ export default function TacticalBoard() {
   const [waveMenuTeam, setWaveMenuTeam] = useState<'blue' | 'red' | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Zoom y posición del mapa
-  const [zoom, setZoom] = useState(1.15);
-  const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  const [stagePos, setStagePos] = useState(() => getCenteredPos(380, DEFAULT_ZOOM));
 
   const boardRootRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<any>(null);
   const [boardSize, setBoardSize] = useState(380);
 
-  // Keyframes
   const [keyframes, setKeyframes] = useState<Keyframe[]>(createInitialKeyframes);
   const [activeIndex, setActiveIndex] = useState(0);
   const [editingKfIdx, setEditingKfIdx] = useState<number | null>(null);
@@ -466,12 +468,10 @@ export default function TacticalBoard() {
   const [animatedTokens, setAnimatedTokens] = useState<Token[] | null>(null);
   const [animatedMinions, setAnimatedMinions] = useState<Minion[] | null>(null);
 
-  // Selector de campeones
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
   const [laneFilter, setLaneFilter] = useState<'ALL' | LaneType>('ALL');
   const [champSearch, setChampSearch] = useState('');
 
-  // Biblioteca de Jugadas (Playbook conectado a Supabase)
   const [showPlaybook, setShowPlaybook] = useState(false);
   const [savedPlays, setSavedPlays] = useState<SavedPlay[]>([]);
   const [loadingPlays, setLoadingPlays] = useState(true);
@@ -481,7 +481,6 @@ export default function TacticalBoard() {
   const [playCategory, setPlayCategory] = useState<PlayCategory>('Dragón');
   const [activePlayId, setActivePlayId] = useState<string | null>(null);
 
-  // Imagen del minimapa
   const [mapImage, setMapImage] = useState<HTMLImageElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -518,7 +517,6 @@ export default function TacticalBoard() {
     };
   }, []);
 
-  // Sincronizar con el modo Fullscreen nativo del navegador
   useEffect(() => {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -562,16 +560,12 @@ export default function TacticalBoard() {
     const updateSize = () => {
       const { clientWidth, clientHeight } = el;
       const isMobile = window.innerWidth < 1024;
-      const padX = isMobile ? 16 : 120;
-      const padY = isMobile ? 16 : 84;
+      const padX = isMobile ? 20 : 140;
+      const padY = isMobile ? 20 : 108;
       const available = Math.min(clientWidth - padX, clientHeight - padY);
-      const nextSize = Math.max(260, Math.min(available, 1080));
+      const nextSize = Math.max(260, Math.min(available, 980));
       setBoardSize(nextSize);
-      // Centrar vista si está en zoom inicial
-      if (zoom === 1.15) {
-        const offset = -(nextSize * 1.15 - nextSize) / 2;
-        setStagePos({ x: offset, y: offset });
-      }
+      setStagePos(getCenteredPos(nextSize, zoom));
     };
 
     updateSize();
@@ -618,16 +612,10 @@ export default function TacticalBoard() {
   };
 
   const applyZoom = (nextZoom: number) => {
-    const clamped = Math.max(0.8, Math.min(2.6, Number(nextZoom.toFixed(2))));
+    const clamped = Math.max(0.9, Math.min(2.6, Number(nextZoom.toFixed(2))));
     const center = boardSize / 2;
     const oldScale = baseScale * zoom;
     const newScale = baseScale * clamped;
-
-    if (clamped <= 1) {
-      setZoom(clamped);
-      setStagePos({ x: 0, y: 0 });
-      return;
-    }
 
     const pointTo = {
       x: (center - stagePos.x) / oldScale,
@@ -642,10 +630,8 @@ export default function TacticalBoard() {
   };
 
   const resetView = () => {
-    const defaultZoom = 1.15;
-    const offset = -(boardSize * defaultZoom - boardSize) / 2;
-    setZoom(defaultZoom);
-    setStagePos({ x: offset, y: offset });
+    setZoom(DEFAULT_ZOOM);
+    setStagePos(getCenteredPos(boardSize, DEFAULT_ZOOM));
   };
 
   const handleWheel = (e: any) => {
@@ -660,16 +646,10 @@ export default function TacticalBoard() {
     const scaleBy = 1.12;
     const direction = e.evt.deltaY > 0 ? -1 : 1;
     const nextZoom = Math.max(
-      0.8,
+      0.9,
       Math.min(2.6, Number((direction > 0 ? zoom * scaleBy : zoom / scaleBy).toFixed(2)))
     );
     const newScale = baseScale * nextZoom;
-
-    if (nextZoom <= 1) {
-      setZoom(nextZoom);
-      setStagePos({ x: 0, y: 0 });
-      return;
-    }
 
     const mousePointTo = {
       x: (pointer.x - stagePos.x) / oldScale,
@@ -1242,7 +1222,7 @@ export default function TacticalBoard() {
           </div>
         </div>
 
-        {/* Setups Rápidos Didácticos (1 clic) */}
+        {/* Setups Rápidos Didácticos */}
         <div className="hidden items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950/70 p-1 xl:flex">
           <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
             Setups:
@@ -1335,7 +1315,7 @@ export default function TacticalBoard() {
         </div>
       </div>
 
-      {/* BARRA DE HERRAMIENTAS MÓVIL (horizontal desplazable, visible < lg) */}
+      {/* BARRA DE HERRAMIENTAS MÓVIL */}
       <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-1.5 lg:hidden">
         <button
           onClick={() => setTool('select')}
@@ -1452,13 +1432,13 @@ export default function TacticalBoard() {
         ))}
       </div>
 
-      {/* ZONA CENTRAL: Lienzo 3D/2D + Docks Ordenados sin Cortes */}
+      {/* ZONA CENTRAL: Lienzo Centrado + Docks */}
       <div className="relative flex min-h-0 flex-1 gap-3 overflow-hidden">
         <div
           ref={containerRef}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.10)_0%,_rgba(9,9,11,0.98)_75%)] p-2 sm:p-3"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.10)_0%,_rgba(9,9,11,0.98)_75%)] pb-12 pt-2 lg:pb-14"
         >
-          {/* DOCK FLOTANTE IZQUIERDO (solo PC, con scroll seguro para que nunca se corte) */}
+          {/* DOCK FLOTANTE IZQUIERDO (solo PC) */}
           <div className="absolute left-3 top-1/2 z-20 hidden max-h-[calc(100%-24px)] -translate-y-1/2 flex-col items-center gap-1 overflow-y-auto rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => setTool('select')}
@@ -1594,22 +1574,22 @@ export default function TacticalBoard() {
             </button>
           </div>
 
-          {/* CONTENEDOR CON PERSPECTIVA 3D / 2D */}
+          {/* CONTENEDOR CON PERSPECTIVA 3D / 2D CENTRADO */}
           <div
             style={{
-              perspective: is3D ? '1150px' : 'none',
+              perspective: is3D ? '1200px' : 'none',
             }}
             className="flex items-center justify-center"
           >
             <div
               style={{
-                transform: is3D ? 'rotateX(28deg) scale(1.03)' : 'none',
+                transform: is3D ? 'rotateX(22deg) scale(0.94)' : 'none',
                 transformStyle: 'preserve-3d',
                 transition: 'transform 350ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
               className={`touch-none select-none overflow-hidden rounded-2xl border ${
                 is3D
-                  ? 'border-violet-500/35 shadow-[0_28px_65px_-12px_rgba(0,0,0,0.95),0_0_40px_rgba(139,92,246,0.18)] ring-1 ring-white/10'
+                  ? 'border-violet-500/35 shadow-[0_24px_55px_-12px_rgba(0,0,0,0.95),0_0_36px_rgba(139,92,246,0.18)] ring-1 ring-white/10'
                   : 'border-zinc-800/90 shadow-[0_0_50px_rgba(0,0,0,0.8)]'
               } ${
                 tool === 'pan'
@@ -1860,7 +1840,7 @@ export default function TacticalBoard() {
           </div>
 
           {/* DOCK FLOTANTE INFERIOR CENTRADO (solo PC) */}
-          <div className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-1.5 shadow-2xl backdrop-blur-md lg:flex">
+          <div className="absolute bottom-2.5 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => addWard('yellow')}
               className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
@@ -1959,9 +1939,9 @@ export default function TacticalBoard() {
           </div>
 
           {/* CONTROL DE ZOOM (PC y Teléfono) */}
-          <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1 shadow-2xl backdrop-blur-md sm:bottom-3 sm:right-3">
+          <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1 shadow-2xl backdrop-blur-md sm:bottom-2.5 sm:right-3">
             <button
-              onClick={() => applyZoom(zoom - 0.2)}
+              onClick={() => applyZoom(zoom - 0.15)}
               className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               title="Reducir mapa"
             >
@@ -1975,7 +1955,7 @@ export default function TacticalBoard() {
               {Math.round(zoom * 100)}%
             </button>
             <button
-              onClick={() => applyZoom(zoom + 0.2)}
+              onClick={() => applyZoom(zoom + 0.15)}
               className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               title="Agrandar mapa"
             >
