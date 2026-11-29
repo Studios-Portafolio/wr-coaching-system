@@ -3,7 +3,6 @@ import http from 'http';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
-import nodemailer from 'nodemailer';
 import { Server } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
 
@@ -18,14 +17,6 @@ const AUTH_CODE_KEY = '__AUTH_CODE__';
 const AUTH_SESSION_KEY = '__AUTH_SESSION__';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const FIFTEEN_MINS_MS = 15 * 60 * 1000;
-
-const mailer = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER || ADMIN_EMAIL,
-    pass: process.env.EMAIL_PASS || '',
-  },
-});
 
 const ALLOWED_ORIGINS = [
   process.env.CLIENT_URL,
@@ -249,7 +240,7 @@ const normalizeChampKey = (raw: string) =>
   raw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 
 // ==========================================
-// AUTENTICACIÓN PRIVADA (CÓDIGO 5 DÍGITOS + 30 DÍAS)
+// AUTENTICACIÓN PRIVADA (HTTPS WEBHOOK + 30 DÍAS)
 // ==========================================
 app.post('/api/auth/request-code', async (req, res) => {
   try {
@@ -258,9 +249,10 @@ app.post('/api/auth/request-code', async (req, res) => {
       return res.status(400).json({ error: 'Ingresa tu nombre o IGN para solicitar acceso.' });
     }
 
-    if (!process.env.EMAIL_PASS) {
+    const webhookUrl = process.env.EMAIL_WEBHOOK_URL;
+    if (!webhookUrl) {
       return res.status(500).json({
-        error: 'Falta configurar EMAIL_PASS en las variables de entorno de Render.',
+        error: 'Falta configurar EMAIL_WEBHOOK_URL en las variables de entorno de Render.',
       });
     }
 
@@ -276,31 +268,40 @@ app.post('/api/auth/request-code', async (req, res) => {
       },
     });
 
-    await mailer.sendMail({
-      from: `"WR Coaching OS" <${process.env.EMAIL_USER || ADMIN_EMAIL}>`,
-      to: ADMIN_EMAIL,
-      subject: `🔐 Código de acceso WR Coaching: ${code} (${requesterName})`,
-      html: `
-        <div style="font-family: Arial, sans-serif; background: #09090b; color: #f4f4f5; padding: 24px; border-radius: 12px; max-width: 480px;">
-          <h2 style="margin: 0 0 12px; color: #a78bfa;">Solicitud de Acceso Privado</h2>
-          <p style="margin: 0 0 16px; color: #d4d4d8;">
-            <strong>${requesterName}</strong> está intentando ingresar a <strong>WR Esports Coaching OS</strong>.
-          </p>
-          <div style="background: #18181b; border: 1px solid #3f3f46; padding: 16px; text-align: center; border-radius: 10px; margin-bottom: 16px;">
-            <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #facc15;">${code}</span>
-          </div>
-          <p style="margin: 0; font-size: 12px; color: #a1a1aa;">
-            • Si apruebas su acceso, envíale este código de 5 dígitos.<br/>
-            • El código expira en 15 minutos y le dará acceso por 30 días.<br/>
-            • Si no reconoces a esta persona, simplemente ignora este correo.
-          </p>
+    const htmlBody = `
+      <div style="font-family: Arial, sans-serif; background: #09090b; color: #f4f4f5; padding: 24px; border-radius: 12px; max-width: 480px;">
+        <h2 style="margin: 0 0 12px; color: #a78bfa;">Solicitud de Acceso Privado</h2>
+        <p style="margin: 0 0 16px; color: #d4d4d8;">
+          <strong>${requesterName}</strong> está intentando ingresar a <strong>WR Esports Coaching OS</strong>.
+        </p>
+        <div style="background: #18181b; border: 1px solid #3f3f46; padding: 16px; text-align: center; border-radius: 10px; margin-bottom: 16px;">
+          <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #facc15;">${code}</span>
         </div>
-      `,
+        <p style="margin: 0; font-size: 12px; color: #a1a1aa;">
+          • Si apruebas su acceso, envíale este código de 5 dígitos.<br/>
+          • El código expira en 15 minutos y le dará acceso por 30 días.<br/>
+          • Si no reconoces a esta persona, simplemente ignora este correo.
+        </p>
+      </div>
+    `;
+
+    const mailRes = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: ADMIN_EMAIL,
+        subject: `🔐 Código de acceso WR Coaching: ${code} (${requesterName})`,
+        html: htmlBody,
+      }),
     });
+
+    if (!mailRes.ok) {
+      throw new Error(`Webhook respondió con estado ${mailRes.status}`);
+    }
 
     res.json({ ok: true, message: 'Código enviado al administrador.' });
   } catch (err) {
-    console.error('[Auth] Error enviando correo:', err);
+    console.error('[Auth] Error enviando correo via webhook:', err);
     res.status(500).json({ error: 'No se pudo enviar el correo de verificación.' });
   }
 });
@@ -326,7 +327,6 @@ app.post('/api/auth/verify-code', async (req, res) => {
       parsed = JSON.parse(record.text);
     } catch {}
 
-    // Borrar el código para que sea de un solo uso
     await prisma.vodNote.delete({ where: { id: record.id } });
 
     if (Date.now() > parsed.expiresAt) {
