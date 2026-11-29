@@ -131,20 +131,20 @@ const CATEGORY_STYLES: Record<PlayCategory, string> = {
   Teamfight: 'border-red-500/30 bg-red-500/15 text-red-300',
 };
 
-// Coordenadas calibradas sobre los pedestales reales de la Grieta
+// Coordenadas calibradas sobre los pilares reales de la Grieta
 const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: number }> = [
   // Lado Azul
   { id: 'bt-top-1', team: 'blue', x: 174, y: 204 },
   { id: 'bt-top-2', team: 'blue', x: 168, y: 300 },
-  { id: 'bt-mid-1', team: 'blue', x: 254, y: 306 },
-  { id: 'bt-mid-2', team: 'blue', x: 218, y: 346 },
+  { id: 'bt-mid-1', team: 'blue', x: 244, y: 300 },
+  { id: 'bt-mid-2', team: 'blue', x: 208, y: 340 },
   { id: 'bt-bot-1', team: 'blue', x: 356, y: 438 },
   { id: 'bt-bot-2', team: 'blue', x: 266, y: 438 },
   // Lado Rojo
   { id: 'rt-top-1', team: 'red', x: 226, y: 130 },
   { id: 'rt-top-2', team: 'red', x: 310, y: 130 },
-  { id: 'rt-mid-1', team: 'red', x: 312, y: 234 },
-  { id: 'rt-mid-2', team: 'red', x: 346, y: 196 },
+  { id: 'rt-mid-1', team: 'red', x: 302, y: 228 },
+  { id: 'rt-mid-2', team: 'red', x: 336, y: 190 },
   { id: 'rt-bot-1', team: 'red', x: 396, y: 356 },
   { id: 'rt-bot-2', team: 'red', x: 390, y: 266 },
 ];
