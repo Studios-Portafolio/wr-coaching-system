@@ -21,11 +21,11 @@ const THEMES: Array<{ id: ThemeId; name: string; dot: string; ring: string }> = 
 ];
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Pizarra Táctica', sub: 'Playbook & Rotaciones', icon: Map, end: true },
-  { to: '/draft', label: 'Draft Fearless', sub: 'Meta Asia · Bo3 / Bo5', icon: Swords },
-  { to: '/vods', label: 'Sala VOD', sub: 'Análisis Competitivo', icon: Video },
-  { to: '/scrims', label: 'Scrims & Scouting', sub: 'Macro & Rivales', icon: BarChart3 },
-  { to: '/roster', label: 'Plantilla & Pool', sub: 'Titulares & Tiers', icon: Users },
+  { to: '/', label: 'Pizarra Táctica', shortLabel: 'Pizarra', sub: 'Playbook & Rotaciones', icon: Map, end: true },
+  { to: '/draft', label: 'Draft Fearless', shortLabel: 'Draft', sub: 'Meta Asia · Bo3 / Bo5', icon: Swords },
+  { to: '/vods', label: 'Sala VOD', shortLabel: 'VODs', sub: 'Análisis Competitivo', icon: Video },
+  { to: '/scrims', label: 'Scrims & Scouting', shortLabel: 'Scrims', sub: 'Macro & Rivales', icon: BarChart3 },
+  { to: '/roster', label: 'Plantilla & Pool', shortLabel: 'Roster', sub: 'Titulares & Tiers', icon: Users },
 ];
 
 const format24h = () =>
@@ -53,14 +53,72 @@ export default function Layout() {
     return () => clearInterval(interval);
   }, []);
 
+  const cycleTheme = () => {
+    const idx = THEMES.findIndex((t) => t.id === theme);
+    const next = THEMES[(idx + 1) % THEMES.length];
+    setTheme(next.id);
+  };
+
+  const currentThemeObj = THEMES.find((t) => t.id === theme) || THEMES[0];
+
   return (
     <div
       translate="no"
-      className="notranslate flex h-screen w-screen overflow-hidden text-slate-100"
+      className="notranslate flex h-[100dvh] w-screen flex-col overflow-hidden text-slate-100 lg:flex-row"
     >
-      {/* Sidebar Glass Pro */}
+      {/* HEADER MÓVIL (visible solo en pantallas pequeñas) */}
+      <header
+        className="flex shrink-0 items-center justify-between border-b px-3 py-2 backdrop-blur-2xl lg:hidden"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 90%, transparent)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-xl border"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              borderColor: 'var(--border-accent)',
+              color: 'var(--accent-text)',
+            }}
+          >
+            <Shield className="h-4 w-4" />
+          </div>
+          <div>
+            <h1 className="text-xs font-extrabold tracking-tight text-white">WR ESPORTS</h1>
+            <p
+              className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-widest"
+              style={{ color: 'var(--accent-text)' }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span>COACHING OS</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={cycleTheme}
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10px] font-semibold text-slate-200 active:scale-95"
+            title="Cambiar tema visual"
+          >
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: currentThemeObj.dot }}
+            />
+            <span>{currentThemeObj.name}</span>
+          </button>
+
+          <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] font-bold text-slate-300">
+            {clock}
+          </span>
+        </div>
+      </header>
+
+      {/* SIDEBAR PC (oculto en móvil, visible desde lg) */}
       <aside
-        className="relative flex w-64 shrink-0 flex-col justify-between border-r p-4 backdrop-blur-2xl"
+        className="relative hidden w-64 shrink-0 flex-col justify-between border-r p-4 backdrop-blur-2xl lg:flex"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--bg-surface) 84%, transparent)',
           borderColor: 'var(--border-subtle)',
@@ -241,10 +299,59 @@ export default function Layout() {
         </div>
       </aside>
 
-      {/* Área Principal */}
-      <main className="min-w-0 flex-1 overflow-hidden p-4">
+      {/* ÁREA PRINCIPAL */}
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-3 lg:overflow-hidden lg:p-4">
         <Outlet />
       </main>
+
+      {/* BARRA INFERIOR MÓVIL (solo visible en pantallas < lg) */}
+      <nav
+        className="grid shrink-0 grid-cols-5 border-t px-1 py-1.5 backdrop-blur-2xl lg:hidden"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
+          borderColor: 'var(--border-subtle)',
+          paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))',
+        }}
+      >
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 transition ${
+                  isActive ? 'text-white' : 'text-slate-400'
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <div
+                    className={`flex h-7 w-10 items-center justify-center rounded-lg transition ${
+                      isActive ? 'bg-white/10' : ''
+                    }`}
+                    style={
+                      isActive
+                        ? {
+                            backgroundColor: 'var(--accent-soft)',
+                            color: 'var(--accent-text)',
+                          }
+                        : undefined
+                    }
+                  >
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <span className="truncate text-[10px] font-semibold">
+                    {item.shortLabel}
+                  </span>
+                </>
+              )}
+            </NavLink>
+          );
+        })}
+      </nav>
     </div>
   );
 }

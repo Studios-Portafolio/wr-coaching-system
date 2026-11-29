@@ -13,7 +13,6 @@ import {
 import {
   Pencil,
   MousePointer2,
-  Hand,
   ArrowUpRight,
   Eye,
   EyeOff,
@@ -25,8 +24,6 @@ import {
   Upload,
   Search,
   X,
-  ZoomIn,
-  ZoomOut,
   Maximize2,
   Minimize2,
   BookOpen,
@@ -35,6 +32,11 @@ import {
   Shield,
   Sparkles,
   Loader2,
+  Undo2,
+  AlertTriangle,
+  Crosshair,
+  Navigation,
+  Flame,
 } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { api } from '../services/api';
@@ -63,6 +65,13 @@ interface Ward {
   y: number;
 }
 
+interface TacticalPing {
+  id: string;
+  type: 'attack' | 'danger' | 'rotate';
+  x: number;
+  y: number;
+}
+
 interface Minion {
   id: string;
   team: 'blue' | 'red';
@@ -87,6 +96,7 @@ interface Keyframe {
   label: string;
   tokens: Token[];
   wards: Ward[];
+  pings?: TacticalPing[];
   minions: Minion[];
   lines: DrawLine[];
   arrows: TacticalArrow[];
@@ -115,16 +125,13 @@ const CATEGORY_STYLES: Record<PlayCategory, string> = {
   Teamfight: 'border-red-500/30 bg-red-500/15 text-red-300',
 };
 
-// Posiciones de torretas T1 y T2 en la Grieta de Wild Rift
 const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: number }> = [
-  // Lado Azul
   { id: 'bt-top-1', team: 'blue', x: 72, y: 195 },
   { id: 'bt-top-2', team: 'blue', x: 76, y: 315 },
   { id: 'bt-mid-1', team: 'blue', x: 222, y: 338 },
   { id: 'bt-mid-2', team: 'blue', x: 175, y: 385 },
   { id: 'bt-bot-1', team: 'blue', x: 365, y: 488 },
   { id: 'bt-bot-2', team: 'blue', x: 245, y: 484 },
-  // Lado Rojo
   { id: 'rt-top-1', team: 'red', x: 195, y: 72 },
   { id: 'rt-top-2', team: 'red', x: 315, y: 76 },
   { id: 'rt-mid-1', team: 'red', x: 338, y: 222 },
@@ -133,14 +140,17 @@ const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: numb
   { id: 'rt-bot-2', team: 'red', x: 484, y: 245 },
 ];
 
+const OBJECTIVE_ZONES = [
+  { id: 'baron', label: 'BARÓN / HERALDO', x: 185, y: 175, color: '#a78bfa' },
+  { id: 'dragon', label: 'DRAGÓN', x: 375, y: 385, color: '#f59e0b' },
+];
+
 const INITIAL_TOKENS: Token[] = [
-  // Lado Azul
   { id: 'b-top', role: 'TOP', team: 'blue', x: 85, y: 110 },
   { id: 'b-jg', role: 'JG', team: 'blue', x: 170, y: 350 },
   { id: 'b-mid', role: 'MID', team: 'blue', x: 250, y: 310 },
   { id: 'b-adc', role: 'ADC', team: 'blue', x: 430, y: 480 },
   { id: 'b-sup', role: 'SUP', team: 'blue', x: 385, y: 485 },
-  // Lado Rojo
   { id: 'r-top', role: 'TOP', team: 'red', x: 130, y: 75 },
   { id: 'r-jg', role: 'JG', team: 'red', x: 390, y: 200 },
   { id: 'r-mid', role: 'MID', team: 'red', x: 310, y: 250 },
@@ -148,12 +158,68 @@ const INITIAL_TOKENS: Token[] = [
   { id: 'r-sup', role: 'SUP', team: 'red', x: 485, y: 395 },
 ];
 
+const TACTICAL_PRESETS: Record<
+  'base' | 'dragon' | 'baron' | 'invade',
+  { label: string; coords: Record<string, { x: number; y: number }> }
+> = {
+  base: {
+    label: 'Base',
+    coords: Object.fromEntries(INITIAL_TOKENS.map((t) => [t.id, { x: t.x, y: t.y }])),
+  },
+  dragon: {
+    label: 'Setup Dragón',
+    coords: {
+      'b-top': { x: 270, y: 345 },
+      'b-jg': { x: 365, y: 385 },
+      'b-mid': { x: 320, y: 340 },
+      'b-adc': { x: 345, y: 435 },
+      'b-sup': { x: 395, y: 420 },
+      'r-top': { x: 135, y: 90 },
+      'r-jg': { x: 410, y: 345 },
+      'r-mid': { x: 375, y: 315 },
+      'r-adc': { x: 440, y: 375 },
+      'r-sup': { x: 425, y: 330 },
+    },
+  },
+  baron: {
+    label: 'Setup Barón',
+    coords: {
+      'b-top': { x: 140, y: 215 },
+      'b-jg': { x: 185, y: 175 },
+      'b-mid': { x: 225, y: 230 },
+      'b-adc': { x: 165, y: 245 },
+      'b-sup': { x: 235, y: 180 },
+      'r-top': { x: 215, y: 125 },
+      'r-jg': { x: 245, y: 145 },
+      'r-mid': { x: 275, y: 195 },
+      'r-adc': { x: 270, y: 130 },
+      'r-sup': { x: 255, y: 175 },
+    },
+  },
+  invade: {
+    label: 'Invade Lv1',
+    coords: {
+      'b-top': { x: 295, y: 240 },
+      'b-jg': { x: 345, y: 275 },
+      'b-mid': { x: 315, y: 280 },
+      'b-adc': { x: 375, y: 325 },
+      'b-sup': { x: 355, y: 300 },
+      'r-top': { x: 205, y: 155 },
+      'r-jg': { x: 395, y: 265 },
+      'r-mid': { x: 330, y: 225 },
+      'r-adc': { x: 445, y: 350 },
+      'r-sup': { x: 415, y: 315 },
+    },
+  },
+};
+
 const createInitialKeyframes = (): Keyframe[] => [
   {
     id: 'kf-1',
     label: '00:00 Inicio',
     tokens: INITIAL_TOKENS,
     wards: [],
+    pings: [],
     minions: [],
     lines: [],
     arrows: [],
@@ -249,14 +315,19 @@ function ChampionTokenNode({
       x={token.x}
       y={token.y}
       draggable={draggable}
+      dragBoundFunc={(pos) => pos}
       onDragStart={() => {
         wasDragged.current = true;
       }}
       onDragEnd={(e) => {
-        onDragEnd(e.target.x(), e.target.y());
+        const nx = Math.max(18, Math.min(LOGICAL_SIZE - 18, e.target.x()));
+        const ny = Math.max(18, Math.min(LOGICAL_SIZE - 18, e.target.y()));
+        e.target.x(nx);
+        e.target.y(ny);
+        onDragEnd(nx, ny);
         setTimeout(() => {
           wasDragged.current = false;
-        }, 50);
+        }, 60);
       }}
       onClick={() => {
         if (!wasDragged.current) onSelect();
@@ -269,22 +340,22 @@ function ChampionTokenNode({
         <>
           <Group
             clipFunc={(ctx) => {
-              ctx.arc(0, 0, 17, 0, Math.PI * 2, false);
+              ctx.arc(0, 0, 18, 0, Math.PI * 2, false);
             }}
           >
-            <KonvaImage image={avatar} x={-17} y={-17} width={34} height={34} />
+            <KonvaImage image={avatar} x={-18} y={-18} width={36} height={36} />
           </Group>
           <Circle
-            radius={17}
-            stroke={isSelected ? '#c4b5fd' : teamColor}
-            strokeWidth={isSelected ? 3.5 : 2.8}
+            radius={18}
+            stroke={isSelected ? '#facc15' : teamColor}
+            strokeWidth={isSelected ? 3.5 : 3}
             shadowBlur={10}
-            shadowColor="rgba(0,0,0,0.85)"
+            shadowColor="rgba(0,0,0,0.9)"
           />
           <Rect
-            x={-13}
+            x={-14}
             y={13}
-            width={26}
+            width={28}
             height={11}
             fill={teamColor}
             cornerRadius={4}
@@ -294,8 +365,8 @@ function ChampionTokenNode({
             fill="#ffffff"
             fontSize={7.5}
             fontStyle="bold"
-            width={26}
-            offsetX={13}
+            width={28}
+            offsetX={14}
             y={15}
             align="center"
           />
@@ -303,20 +374,20 @@ function ChampionTokenNode({
       ) : (
         <>
           <Circle
-            radius={17}
+            radius={18}
             fill={teamColor}
-            stroke={isSelected ? '#c4b5fd' : '#fafafa'}
-            strokeWidth={isSelected ? 3.5 : 2}
+            stroke={isSelected ? '#facc15' : '#fafafa'}
+            strokeWidth={isSelected ? 3.5 : 2.2}
             shadowBlur={10}
-            shadowColor="rgba(0,0,0,0.75)"
+            shadowColor="rgba(0,0,0,0.8)"
           />
           <Text
             text={token.championShort || token.role}
             fill="#ffffff"
             fontSize={9.5}
             fontStyle="bold"
-            width={34}
-            offsetX={17}
+            width={36}
+            offsetX={18}
             offsetY={4.5}
             align="center"
           />
@@ -327,21 +398,18 @@ function ChampionTokenNode({
 }
 
 export default function TacticalBoard() {
-  const [tool, setTool] = useState<'select' | 'draw' | 'arrow' | 'pan'>('select');
-  const [drawColor, setDrawColor] = useState('#a78bfa');
+  const [tool, setTool] = useState<'select' | 'draw' | 'arrow' | 'ping-attack' | 'ping-danger' | 'ping-rotate'>('select');
+  const [drawColor, setDrawColor] = useState('#facc15');
   const [showVision, setShowVision] = useState(true);
   const [showTurrets, setShowTurrets] = useState(true);
+  const [showObjectives, setShowObjectives] = useState(true);
 
   const [waveMenuTeam, setWaveMenuTeam] = useState<'blue' | 'red' | null>(null);
-
-  // Pantalla completa y zoom
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<any>(null);
-  const [boardSize, setBoardSize] = useState(460);
+  const [boardSize, setBoardSize] = useState(340);
 
   // Keyframes
   const [keyframes, setKeyframes] = useState<Keyframe[]>(createInitialKeyframes);
@@ -367,7 +435,7 @@ export default function TacticalBoard() {
   const [playCategory, setPlayCategory] = useState<PlayCategory>('Dragón');
   const [activePlayId, setActivePlayId] = useState<string | null>(null);
 
-  // Imagen del minimapa
+  // Imagen del minimapa (inmóvil de fondo)
   const [mapImage, setMapImage] = useState<HTMLImageElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -378,9 +446,7 @@ export default function TacticalBoard() {
   const displayTokens = animatedTokens || currentFrame.tokens;
   const displayMinions = animatedMinions || currentFrame.minions;
   const baseScale = boardSize / LOGICAL_SIZE;
-  const totalScale = baseScale * zoom;
 
-  // Cargar Playbook desde Supabase
   useEffect(() => {
     let active = true;
     const loadPlays = async () => {
@@ -414,20 +480,28 @@ export default function TacticalBoard() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
+  // Tamaño automático del lienzo cuadrado (adaptado a móvil y PC)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const updateSize = () => {
       const { clientWidth, clientHeight } = el;
-      const available = Math.min(clientWidth - 96, clientHeight - 72);
-      setBoardSize(Math.max(280, Math.min(available, 960)));
+      const isMobile = window.innerWidth < 1024;
+      const padX = isMobile ? 16 : 92;
+      const padY = isMobile ? 16 : 64;
+      const available = Math.min(clientWidth - padX, clientHeight - padY);
+      setBoardSize(Math.max(260, Math.min(available, 880)));
     };
 
     updateSize();
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
-    return () => observer.disconnect();
+    window.addEventListener('resize', updateSize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
   }, [isFullscreen, showPlaybook, selectedTokenId]);
 
   useEffect(() => {
@@ -461,6 +535,17 @@ export default function TacticalBoard() {
     const next = keyframes.map((kf, idx) => (idx === activeIndex ? updater(kf) : kf));
     setKeyframes(next);
     broadcast(next, activeIndex);
+  };
+
+  const applyPreset = (presetKey: keyof typeof TACTICAL_PRESETS) => {
+    const preset = TACTICAL_PRESETS[presetKey];
+    updateCurrentFrame((frame) => ({
+      ...frame,
+      tokens: frame.tokens.map((t) => {
+        const pos = preset.coords[t.id];
+        return pos ? { ...t, x: pos.x, y: pos.y } : t;
+      }),
+    }));
   };
 
   const exportToPng = () => {
@@ -513,6 +598,7 @@ export default function TacticalBoard() {
     setActiveIndex(0);
     setActivePlayId(play.id);
     broadcast(cloned, 0);
+    if (window.innerWidth < 1024) setShowPlaybook(false);
   };
 
   const handleDeletePlay = async (id: string) => {
@@ -525,50 +611,6 @@ export default function TacticalBoard() {
     } catch (err: any) {
       setSavedPlays(previous);
       setPlayError(err?.message || 'No se pudo eliminar la jugada.');
-    }
-  };
-
-  const applyZoom = (nextZoom: number) => {
-    const clamped = Math.max(0.6, Math.min(2.5, Number(nextZoom.toFixed(2))));
-    setZoom(clamped);
-    if (clamped <= 1) setStagePos({ x: 0, y: 0 });
-  };
-
-  const resetView = () => {
-    setZoom(1);
-    setStagePos({ x: 0, y: 0 });
-  };
-
-  const handleWheel = (e: any) => {
-    e.evt.preventDefault();
-    const stage = e.target.getStage();
-    if (!stage) return;
-
-    const oldScale = totalScale;
-    const pointer = stage.getPointerPosition();
-    if (!pointer) return;
-
-    const scaleBy = 1.1;
-    const direction = e.evt.deltaY > 0 ? -1 : 1;
-    const nextZoom = Math.max(
-      0.6,
-      Math.min(2.5, Number((direction > 0 ? zoom * scaleBy : zoom / scaleBy).toFixed(2)))
-    );
-    const newScale = baseScale * nextZoom;
-
-    const mousePointTo = {
-      x: (pointer.x - stagePos.x) / oldScale,
-      y: (pointer.y - stagePos.y) / oldScale,
-    };
-
-    setZoom(nextZoom);
-    if (nextZoom <= 1) {
-      setStagePos({ x: 0, y: 0 });
-    } else {
-      setStagePos({
-        x: pointer.x - mousePointTo.x * newScale,
-        y: pointer.y - mousePointTo.y * newScale,
-      });
     }
   };
 
@@ -613,6 +655,13 @@ export default function TacticalBoard() {
     }));
   };
 
+  const removePing = (id: string) => {
+    updateCurrentFrame((frame) => ({
+      ...frame,
+      pings: (frame.pings || []).filter((p) => p.id !== id),
+    }));
+  };
+
   const handleMinionDrag = (id: string, x: number, y: number) => {
     updateCurrentFrame((frame) => ({
       ...frame,
@@ -634,6 +683,7 @@ export default function TacticalBoard() {
       x: LOGICAL_SIZE / 2,
       y: LOGICAL_SIZE / 2,
     };
+    setTool('select');
     updateCurrentFrame((frame) => ({
       ...frame,
       wards: [...frame.wards, newWard],
@@ -651,6 +701,7 @@ export default function TacticalBoard() {
       y: c.y,
     }));
 
+    setTool('select');
     updateCurrentFrame((frame) => ({
       ...frame,
       minions: [...frame.minions, ...wave],
@@ -698,10 +749,28 @@ export default function TacticalBoard() {
     broadcast(next, activeIndex);
   };
 
-  const handleMouseDown = (e: any) => {
-    if (tool !== 'draw' && tool !== 'arrow') return;
+  // Soporte unificado Mouse + Touch (teléfono)
+  const handlePointerDown = (e: any) => {
     const pos = e.target.getStage()?.getRelativePointerPosition();
     if (!pos) return;
+
+    if (tool === 'ping-attack' || tool === 'ping-danger' || tool === 'ping-rotate') {
+      const pingType =
+        tool === 'ping-attack' ? 'attack' : tool === 'ping-danger' ? 'danger' : 'rotate';
+      const newPing: TacticalPing = {
+        id: `ping-${Date.now()}`,
+        type: pingType,
+        x: pos.x,
+        y: pos.y,
+      };
+      updateCurrentFrame((frame) => ({
+        ...frame,
+        pings: [...(frame.pings || []), newPing],
+      }));
+      return;
+    }
+
+    if (tool !== 'draw' && tool !== 'arrow') return;
     isDrawing.current = true;
 
     if (tool === 'draw') {
@@ -730,7 +799,7 @@ export default function TacticalBoard() {
     }
   };
 
-  const handleMouseMove = (e: any) => {
+  const handlePointerMove = (e: any) => {
     if (!isDrawing.current || (tool !== 'draw' && tool !== 'arrow')) return;
     const point = e.target.getStage()?.getRelativePointerPosition();
     if (!point) return;
@@ -760,10 +829,28 @@ export default function TacticalBoard() {
     }
   };
 
-  const handleMouseUp = () => {
+  const handlePointerUp = () => {
     if (!isDrawing.current) return;
     isDrawing.current = false;
     broadcast(keyframes, activeIndex);
+  };
+
+  const undoLastDrawing = () => {
+    updateCurrentFrame((frame) => {
+      if ((frame.arrows || []).length > 0 && tool === 'arrow') {
+        return { ...frame, arrows: frame.arrows.slice(0, -1) };
+      }
+      if (frame.lines.length > 0) {
+        return { ...frame, lines: frame.lines.slice(0, -1) };
+      }
+      if ((frame.arrows || []).length > 0) {
+        return { ...frame, arrows: frame.arrows.slice(0, -1) };
+      }
+      if ((frame.pings || []).length > 0) {
+        return { ...frame, pings: (frame.pings || []).slice(0, -1) };
+      }
+      return frame;
+    });
   };
 
   const addKeyframe = () => {
@@ -773,6 +860,7 @@ export default function TacticalBoard() {
       label: `Paso ${newIndex + 1}`,
       tokens: currentFrame.tokens.map((t) => ({ ...t })),
       wards: currentFrame.wards.map((w) => ({ ...w })),
+      pings: (currentFrame.pings || []).map((p) => ({ ...p })),
       minions: currentFrame.minions.map((m) => ({ ...m })),
       lines: [],
       arrows: [],
@@ -887,7 +975,7 @@ export default function TacticalBoard() {
   };
 
   const clearDrawings = () => {
-    updateCurrentFrame((frame) => ({ ...frame, lines: [], arrows: [] }));
+    updateCurrentFrame((frame) => ({ ...frame, lines: [], arrows: [], pings: [] }));
   };
 
   const resetBoard = () => {
@@ -895,7 +983,6 @@ export default function TacticalBoard() {
     setAnimatedTokens(null);
     setAnimatedMinions(null);
     setActivePlayId(null);
-    resetView();
     const fresh = createInitialKeyframes();
     setKeyframes(fresh);
     setActiveIndex(0);
@@ -920,34 +1007,50 @@ export default function TacticalBoard() {
   return (
     <div
       translate="no"
-      className={`notranslate flex flex-col gap-3 overflow-hidden ${
-        isFullscreen ? 'fixed inset-0 z-50 bg-zinc-950 p-4' : 'h-full'
+      className={`notranslate flex flex-col gap-2 sm:gap-3 overflow-hidden ${
+        isFullscreen ? 'fixed inset-0 z-50 bg-zinc-950 p-3 sm:p-4' : 'h-full'
       }`}
     >
-      {/* Header Minimalista */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/60 px-4 py-2.5 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
+      {/* Header Didáctico y Compacto */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/70 px-3 py-2 backdrop-blur-md sm:px-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
             <Sparkles className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
+            <h2 className="text-xs font-bold tracking-tight text-zinc-100 sm:text-sm">
               Pizarra Táctica — Studio
             </h2>
-            <p className="text-[11px] text-zinc-400">
-              Playbook en Supabase · Clic en ficha para campeón · Doble clic en ward/súbdito para eliminar
+            <p className="hidden text-[11px] text-zinc-400 sm:block">
+              Mapa fijo · Toca una ficha para elegir campeón · Doble toque en ward/ping para quitar
             </p>
           </div>
         </div>
 
-        {/* Acciones de Archivo y Vista */}
+        {/* Setups Rápidos Didácticos (1 clic) */}
+        <div className="hidden items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950/70 p-1 xl:flex">
+          <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            Setups:
+          </span>
+          {(Object.keys(TACTICAL_PRESETS) as Array<keyof typeof TACTICAL_PRESETS>).map((key) => (
+            <button
+              key={key}
+              onClick={() => applyPreset(key)}
+              className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-300 transition hover:bg-violet-600/25 hover:text-violet-200"
+            >
+              {TACTICAL_PRESETS[key].label}
+            </button>
+          ))}
+        </div>
+
+        {/* Acciones de Archivo */}
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => {
               setSelectedTokenId(null);
               setShowPlaybook(!showPlaybook);
             }}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
               showPlaybook
                 ? 'bg-violet-600 text-white shadow-lg shadow-violet-600/20'
                 : 'border border-zinc-800 bg-zinc-950/70 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
@@ -959,11 +1062,11 @@ export default function TacticalBoard() {
 
           <button
             onClick={exportToPng}
-            className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/40 hover:bg-zinc-800"
-            title="Descargar captura PNG para Discord"
+            className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/40 hover:bg-zinc-800"
+            title="Descargar PNG"
           >
             <Download className="h-3.5 w-3.5 text-emerald-400" />
-            <span>PNG</span>
+            <span className="hidden sm:inline">PNG</span>
           </button>
 
           <input
@@ -975,27 +1078,23 @@ export default function TacticalBoard() {
           />
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800"
-            title="Cambiar imagen del minimapa"
+            className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800"
+            title="Cambiar imagen del mapa"
           >
             <Upload className="h-3.5 w-3.5 text-violet-400" />
-            <span>Mapa</span>
+            <span className="hidden sm:inline">Mapa</span>
           </button>
 
           <button
             onClick={() => setIsFullscreen(!isFullscreen)}
-            className={`rounded-xl border p-1.5 transition ${
+            className={`hidden rounded-xl border p-1.5 transition sm:block ${
               isFullscreen
                 ? 'border-violet-500 bg-violet-600 text-white'
                 : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800'
             }`}
-            title={isFullscreen ? 'Salir de pantalla grande (Esc)' : 'Pantalla grande'}
+            title="Pantalla completa"
           >
-            {isFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
 
           <button
@@ -1008,14 +1107,117 @@ export default function TacticalBoard() {
         </div>
       </div>
 
-      {/* Zona Central: Lienzo con Docks Flotantes + Panel Derecho */}
-      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+      {/* BARRA DE HERRAMIENTAS MÓVIL (horizontal desplazable, visible < lg) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-1.5 lg:hidden">
+        <button
+          onClick={() => setTool('select')}
+          className={`shrink-0 rounded-xl p-2 ${tool === 'select' ? 'bg-violet-600 text-white' : 'text-zinc-400'}`}
+          title="Mover"
+        >
+          <MousePointer2 className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => setTool('arrow')}
+          className={`shrink-0 rounded-xl p-2 ${tool === 'arrow' ? 'bg-violet-600 text-white' : 'text-zinc-400'}`}
+          title="Flecha"
+        >
+          <ArrowUpRight className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => setTool('draw')}
+          className={`shrink-0 rounded-xl p-2 ${tool === 'draw' ? 'bg-violet-600 text-white' : 'text-zinc-400'}`}
+          title="Dibujar"
+        >
+          <Pencil className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => setTool('ping-attack')}
+          className={`shrink-0 rounded-xl p-2 ${tool === 'ping-attack' ? 'bg-red-600 text-white' : 'text-red-400'}`}
+          title="Ping Atacar"
+        >
+          <Crosshair className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => setTool('ping-danger')}
+          className={`shrink-0 rounded-xl p-2 ${tool === 'ping-danger' ? 'bg-amber-500 text-black' : 'text-amber-400'}`}
+          title="Ping Peligro"
+        >
+          <AlertTriangle className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => setTool('ping-rotate')}
+          className={`shrink-0 rounded-xl p-2 ${tool === 'ping-rotate' ? 'bg-sky-500 text-white' : 'text-sky-400'}`}
+          title="Ping Rotar"
+        >
+          <Navigation className="h-4 w-4" />
+        </button>
+
+        <div className="mx-0.5 h-5 w-px shrink-0 bg-zinc-800" />
+
+        {['#facc15', '#38bdf8', '#f87171', '#a78bfa'].map((c) => (
+          <button
+            key={c}
+            onClick={() => {
+              setDrawColor(c);
+              if (tool !== 'arrow') setTool('draw');
+            }}
+            className={`h-5 w-5 shrink-0 rounded-full border-2 ${
+              drawColor === c ? 'border-white scale-110' : 'border-transparent'
+            }`}
+            style={{ backgroundColor: c }}
+          />
+        ))}
+
+        <div className="mx-0.5 h-5 w-px shrink-0 bg-zinc-800" />
+
+        <button
+          onClick={undoLastDrawing}
+          className="shrink-0 rounded-xl p-2 text-zinc-300 hover:bg-zinc-800"
+          title="Deshacer"
+        >
+          <Undo2 className="h-4 w-4" />
+        </button>
+        <button
+          onClick={clearDrawings}
+          className="shrink-0 rounded-xl p-2 text-zinc-400 hover:text-red-400"
+          title="Limpiar trazos"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+
+        <div className="mx-0.5 h-5 w-px shrink-0 bg-zinc-800" />
+
+        <button
+          onClick={() => addWard('yellow')}
+          className="shrink-0 rounded-lg bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300"
+        >
+          +Ward
+        </button>
+        <button
+          onClick={() => addWard('control')}
+          className="shrink-0 rounded-lg bg-pink-500/15 px-2 py-1 text-[11px] font-semibold text-pink-300"
+        >
+          +Pink
+        </button>
+        {(Object.keys(TACTICAL_PRESETS) as Array<keyof typeof TACTICAL_PRESETS>).map((key) => (
+          <button
+            key={key}
+            onClick={() => applyPreset(key)}
+            className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] font-semibold text-zinc-200"
+          >
+            {TACTICAL_PRESETS[key].label}
+          </button>
+        ))}
+      </div>
+
+      {/* ZONA CENTRAL: Lienzo Inmóvil + Panel Derecho (Drawer en móvil) */}
+      <div className="relative flex min-h-0 flex-1 gap-3 overflow-hidden">
         <div
           ref={containerRef}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.08)_0%,_rgba(9,9,11,0.95)_75%)] p-3"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.08)_0%,_rgba(9,9,11,0.97)_75%)] p-2 sm:p-3"
         >
-          {/* DOCK FLOTANTE IZQUIERDO: Herramientas de Dibujo */}
-          <div className="absolute left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur-md">
+          {/* DOCK FLOTANTE IZQUIERDO (solo PC) */}
+          <div className="absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => setTool('select')}
               className={`rounded-xl p-2 transition ${
@@ -1029,25 +1231,13 @@ export default function TacticalBoard() {
             </button>
 
             <button
-              onClick={() => setTool('pan')}
-              className={`rounded-xl p-2 transition ${
-                tool === 'pan'
-                  ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30'
-                  : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
-              }`}
-              title="Mover vista del mapa (con zoom)"
-            >
-              <Hand className="h-4 w-4" />
-            </button>
-
-            <button
               onClick={() => setTool('arrow')}
               className={`rounded-xl p-2 transition ${
                 tool === 'arrow'
                   ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
               }`}
-              title="Trazar flecha táctica"
+              title="Flecha de rotación"
             >
               <ArrowUpRight className="h-4 w-4" />
             </button>
@@ -1064,9 +1254,47 @@ export default function TacticalBoard() {
               <Pencil className="h-4 w-4" />
             </button>
 
-            <div className="my-1 h-px w-5 bg-zinc-800" />
+            <div className="my-0.5 h-px w-5 bg-zinc-800" />
 
-            {['#a78bfa', '#38bdf8', '#f87171', '#facc15'].map((c) => (
+            <button
+              onClick={() => setTool('ping-attack')}
+              className={`rounded-xl p-2 transition ${
+                tool === 'ping-attack'
+                  ? 'bg-red-600 text-white'
+                  : 'text-red-400 hover:bg-zinc-800'
+              }`}
+              title="Ping: Atacar / Focus"
+            >
+              <Crosshair className="h-4 w-4" />
+            </button>
+
+            <button
+              onClick={() => setTool('ping-danger')}
+              className={`rounded-xl p-2 transition ${
+                tool === 'ping-danger'
+                  ? 'bg-amber-500 text-black'
+                  : 'text-amber-400 hover:bg-zinc-800'
+              }`}
+              title="Ping: Peligro / Retirada"
+            >
+              <AlertTriangle className="h-4 w-4" />
+            </button>
+
+            <button
+              onClick={() => setTool('ping-rotate')}
+              className={`rounded-xl p-2 transition ${
+                tool === 'ping-rotate'
+                  ? 'bg-sky-500 text-white'
+                  : 'text-sky-400 hover:bg-zinc-800'
+              }`}
+              title="Ping: Rotar aquí"
+            >
+              <Navigation className="h-4 w-4" />
+            </button>
+
+            <div className="my-0.5 h-px w-5 bg-zinc-800" />
+
+            {['#facc15', '#38bdf8', '#f87171', '#a78bfa'].map((c) => (
               <button
                 key={c}
                 onClick={() => {
@@ -1081,44 +1309,43 @@ export default function TacticalBoard() {
               />
             ))}
 
-            <div className="my-1 h-px w-5 bg-zinc-800" />
+            <div className="my-0.5 h-px w-5 bg-zinc-800" />
+
+            <button
+              onClick={undoLastDrawing}
+              className="rounded-xl p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+              title="Deshacer último trazo"
+            >
+              <Undo2 className="h-4 w-4" />
+            </button>
 
             <button
               onClick={clearDrawings}
               className="rounded-xl p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
-              title="Borrar trazos y flechas del paso actual"
+              title="Borrar trazos, flechas y pings"
             >
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
 
-          {/* STAGE DEL MINIMAPA */}
-          <div
-            className={`overflow-hidden rounded-2xl border border-zinc-800/90 shadow-[0_0_50px_rgba(0,0,0,0.75)] ${
-              tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : ''
-            }`}
-          >
+          {/* STAGE DEL MINIMAPA — 100% INMÓVIL Y TÁCTIL */}
+          <div className="touch-none select-none overflow-hidden rounded-2xl border border-zinc-800/90 shadow-[0_0_50px_rgba(0,0,0,0.8)]">
             <Stage
               ref={stageRef}
               width={boardSize}
               height={boardSize}
-              scaleX={totalScale}
-              scaleY={totalScale}
-              x={stagePos.x}
-              y={stagePos.y}
-              draggable={tool === 'pan'}
-              onDragEnd={(e) => {
-                if (tool === 'pan' && e.target === e.target.getStage()) {
-                  setStagePos({ x: e.target.x(), y: e.target.y() });
-                }
-              }}
-              onWheel={handleWheel}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
+              scaleX={baseScale}
+              scaleY={baseScale}
+              draggable={false}
+              onMouseDown={handlePointerDown}
+              onMouseMove={handlePointerMove}
+              onMouseUp={handlePointerUp}
+              onTouchStart={handlePointerDown}
+              onTouchMove={handlePointerMove}
+              onTouchEnd={handlePointerUp}
             >
-              {/* Capa 1: Mapa */}
-              <Layer>
+              {/* Capa 1: Mapa Inmóvil */}
+              <Layer listening={false}>
                 {mapImage ? (
                   <KonvaImage
                     image={mapImage}
@@ -1130,7 +1357,7 @@ export default function TacticalBoard() {
                 )}
               </Layer>
 
-              {/* Capa 2: Torretas y Rangos */}
+              {/* Capa 2: Torretas y Objetivos */}
               <Layer listening={false}>
                 {showTurrets &&
                   TURRET_ZONES.map((tz) => {
@@ -1139,17 +1366,9 @@ export default function TacticalBoard() {
                       <Group key={tz.id} x={tz.x} y={tz.y}>
                         <Circle
                           radius={28}
-                          fill={
-                            isBlue
-                              ? 'rgba(59, 130, 246, 0.22)'
-                              : 'rgba(239, 68, 68, 0.22)'
-                          }
-                          stroke={
-                            isBlue
-                              ? 'rgba(96, 165, 250, 0.9)'
-                              : 'rgba(248, 113, 113, 0.9)'
-                          }
-                          strokeWidth={1.5}
+                          fill={isBlue ? 'rgba(59, 130, 246, 0.20)' : 'rgba(239, 68, 68, 0.20)'}
+                          stroke={isBlue ? 'rgba(96, 165, 250, 0.85)' : 'rgba(248, 113, 113, 0.85)'}
+                          strokeWidth={1.4}
                           dash={[5, 4]}
                         />
                         <Circle
@@ -1161,16 +1380,47 @@ export default function TacticalBoard() {
                       </Group>
                     );
                   })}
+
+                {showObjectives &&
+                  OBJECTIVE_ZONES.map((obj) => (
+                    <Group key={obj.id} x={obj.x} y={obj.y}>
+                      <Circle
+                        radius={22}
+                        stroke={obj.color}
+                        strokeWidth={1.5}
+                        dash={[4, 4]}
+                        opacity={0.75}
+                      />
+                      <Rect
+                        x={-38}
+                        y={24}
+                        width={76}
+                        height={13}
+                        fill="rgba(9,9,11,0.82)"
+                        cornerRadius={4}
+                      />
+                      <Text
+                        text={obj.label}
+                        fill={obj.color}
+                        fontSize={7.5}
+                        fontStyle="bold"
+                        width={76}
+                        offsetX={38}
+                        y={27}
+                        align="center"
+                      />
+                    </Group>
+                  ))}
               </Layer>
 
               {/* Capa 3: Trazos y Flechas */}
-              <Layer>
+              <Layer listening={false}>
                 {currentFrame.lines.map((line, i) => (
                   <Line
                     key={i}
                     points={line.points}
                     stroke={line.color}
-                    strokeWidth={3.2}
+                    strokeWidth={3.5}
                     tension={0.4}
                     lineCap="round"
                     lineJoin="round"
@@ -1182,15 +1432,50 @@ export default function TacticalBoard() {
                     points={arrow.points}
                     stroke={arrow.color}
                     fill={arrow.color}
-                    strokeWidth={3.2}
-                    pointerLength={10}
-                    pointerWidth={10}
+                    strokeWidth={3.5}
+                    pointerLength={11}
+                    pointerWidth={11}
                     lineCap="round"
                   />
                 ))}
               </Layer>
 
-              {/* Capa 4: Wards */}
+              {/* Capa 4: Pings Tácticos */}
+              <Layer>
+                {(currentFrame.pings || []).map((ping) => {
+                  const color =
+                    ping.type === 'attack'
+                      ? '#ef4444'
+                      : ping.type === 'danger'
+                      ? '#facc15'
+                      : '#38bdf8';
+                  const symbol =
+                    ping.type === 'attack' ? '⚔' : ping.type === 'danger' ? '!' : '➤';
+                  return (
+                    <Group
+                      key={ping.id}
+                      x={ping.x}
+                      y={ping.y}
+                      onDblClick={() => removePing(ping.id)}
+                      onDblTap={() => removePing(ping.id)}
+                    >
+                      <Circle radius={14} fill={`${color}33`} stroke={color} strokeWidth={2} />
+                      <Text
+                        text={symbol}
+                        fill="#ffffff"
+                        fontSize={12}
+                        fontStyle="bold"
+                        width={28}
+                        offsetX={14}
+                        offsetY={6}
+                        align="center"
+                      />
+                    </Group>
+                  );
+                })}
+              </Layer>
+
+              {/* Capa 5: Wards */}
               <Layer>
                 {currentFrame.wards.map((ward) => {
                   const visionRadius = ward.type === 'yellow' ? 34 : 30;
@@ -1201,6 +1486,7 @@ export default function TacticalBoard() {
                       y={ward.y}
                       draggable={tool === 'select' && !isPlaying}
                       onDblClick={() => removeWard(ward.id)}
+                      onDblTap={() => removeWard(ward.id)}
                       onDragEnd={(e) => handleWardDrag(ward.id, e.target.x(), e.target.y())}
                     >
                       {showVision && (
@@ -1221,7 +1507,7 @@ export default function TacticalBoard() {
                         />
                       )}
                       <Circle
-                        radius={5.5}
+                        radius={6}
                         fill={ward.type === 'yellow' ? '#facc15' : '#ec4899'}
                         stroke="#09090b"
                         strokeWidth={1.8}
@@ -1231,7 +1517,7 @@ export default function TacticalBoard() {
                 })}
               </Layer>
 
-              {/* Capa 5: Oleadas de Súbditos */}
+              {/* Capa 6: Oleadas de Súbditos */}
               <Layer>
                 {displayMinions.map((m) => {
                   const radius = m.type === 'cannon' ? 8 : m.type === 'melee' ? 6 : 5;
@@ -1244,6 +1530,7 @@ export default function TacticalBoard() {
                       y={m.y}
                       draggable={tool === 'select' && !isPlaying}
                       onDblClick={() => removeMinion(m.id)}
+                      onDblTap={() => removeMinion(m.id)}
                       onDragEnd={(e) => handleMinionDrag(m.id, e.target.x(), e.target.y())}
                     >
                       <Circle
@@ -1257,7 +1544,7 @@ export default function TacticalBoard() {
                 })}
               </Layer>
 
-              {/* Capa 6: Campeones */}
+              {/* Capa 7: Campeones */}
               <Layer>
                 {displayTokens.map((token) => (
                   <ChampionTokenNode
@@ -1273,8 +1560,8 @@ export default function TacticalBoard() {
             </Stage>
           </div>
 
-          {/* DOCK FLOTANTE INFERIOR IZQUIERDO: Elementos Tácticos y Capas */}
-          <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-2 py-1.5 shadow-2xl backdrop-blur-md">
+          {/* DOCK FLOTANTE INFERIOR (solo PC) */}
+          <div className="absolute bottom-3 left-3 z-20 hidden flex-wrap items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-2 py-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => addWard('yellow')}
               className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
@@ -1348,6 +1635,18 @@ export default function TacticalBoard() {
             </button>
 
             <button
+              onClick={() => setShowObjectives(!showObjectives)}
+              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                showObjectives
+                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
+                  : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+              }`}
+            >
+              <Flame className="h-3 w-3" />
+              <span>Objetivos</span>
+            </button>
+
+            <button
               onClick={() => setShowVision(!showVision)}
               className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                 showVision
@@ -1355,44 +1654,15 @@ export default function TacticalBoard() {
                   : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300'
               }`}
             >
-              {showVision ? (
-                <Eye className="h-3 w-3 text-violet-400" />
-              ) : (
-                <EyeOff className="h-3 w-3" />
-              )}
+              {showVision ? <Eye className="h-3 w-3 text-violet-400" /> : <EyeOff className="h-3 w-3" />}
               <span>Visión</span>
-            </button>
-          </div>
-
-          {/* DOCK FLOTANTE INFERIOR DERECHO: Zoom */}
-          <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1 shadow-2xl backdrop-blur-md">
-            <button
-              onClick={() => applyZoom(zoom - 0.2)}
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              title="Alejar"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={resetView}
-              className="min-w-[46px] rounded-lg px-1.5 py-1 text-center font-mono text-[11px] font-semibold text-zinc-200 hover:bg-zinc-800"
-              title="Restablecer zoom al 100%"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              onClick={() => applyZoom(zoom + 0.2)}
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              title="Acercar"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
 
-        {/* PANEL DERECHO A: BIBLIOTECA DE PLAYBOOK (SUPABASE) */}
+        {/* PANEL DERECHO A: BIBLIOTECA DE PLAYBOOK (overlay en móvil, lateral en PC) */}
         {showPlaybook && !selectedToken && (
-          <div className="flex w-72 flex-col rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-3.5 backdrop-blur-md">
+          <div className="absolute inset-0 z-30 flex flex-col rounded-2xl border border-zinc-800 bg-zinc-950/95 p-3.5 backdrop-blur-xl lg:static lg:w-72 lg:bg-zinc-900/70">
             <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2">
               <div className="flex items-center gap-1.5">
                 <BookOpen className="h-4 w-4 text-violet-400" />
@@ -1411,10 +1681,7 @@ export default function TacticalBoard() {
             {playError && (
               <div className="mb-2.5 flex items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
                 <span className="truncate">{playError}</span>
-                <button
-                  onClick={() => setPlayError(null)}
-                  className="ml-1 shrink-0 hover:text-white"
-                >
+                <button onClick={() => setPlayError(null)} className="ml-1 shrink-0 hover:text-white">
                   <X className="h-3 w-3" />
                 </button>
               </div>
@@ -1448,16 +1715,8 @@ export default function TacticalBoard() {
                 disabled={savingPlay || !playName.trim()}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-violet-600 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40"
               >
-                {savingPlay ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Save className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {savingPlay
-                    ? 'Guardando...'
-                    : `Guardar Jugada (${keyframes.length} pasos)`}
-                </span>
+                {savingPlay ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                <span>{savingPlay ? 'Guardando...' : `Guardar Jugada (${keyframes.length} pasos)`}</span>
               </button>
             </form>
 
@@ -1469,7 +1728,7 @@ export default function TacticalBoard() {
                 </div>
               ) : savedPlays.length === 0 ? (
                 <p className="py-6 text-center text-xs text-zinc-500">
-                  Aún no has guardado jugadas en Supabase. Arma una rotación en el mapa y guárdala arriba.
+                  Aún no has guardado jugadas. Arma una rotación en el mapa y guárdala arriba.
                 </p>
               ) : (
                 savedPlays.map((play) => (
@@ -1489,15 +1748,13 @@ export default function TacticalBoard() {
                           e.stopPropagation();
                           handleDeletePlay(play.id);
                         }}
-                        className="text-zinc-600 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+                        className="text-zinc-500 transition hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                     <div className="mt-1.5 flex items-center justify-between">
-                      <span
-                        className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${CATEGORY_STYLES[play.category]}`}
-                      >
+                      <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${CATEGORY_STYLES[play.category]}`}>
                         {play.category}
                       </span>
                       <span className="font-mono text-[10px] text-zinc-500">
@@ -1511,9 +1768,9 @@ export default function TacticalBoard() {
           </div>
         )}
 
-        {/* PANEL DERECHO B: SELECTOR DE CAMPEONES */}
+        {/* PANEL DERECHO B: SELECTOR DE CAMPEONES (overlay en móvil, lateral en PC) */}
         {selectedToken && (
-          <div className="flex w-72 flex-col rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-3.5 backdrop-blur-md">
+          <div className="absolute inset-0 z-30 flex flex-col rounded-2xl border border-zinc-800 bg-zinc-950/95 p-3.5 backdrop-blur-xl lg:static lg:w-72 lg:bg-zinc-900/70">
             <div className="mb-2.5 flex items-center justify-between">
               <div>
                 <span
@@ -1616,19 +1873,17 @@ export default function TacticalBoard() {
       </div>
 
       {/* Línea de Tiempo (Keyframes) */}
-      <div className="flex items-center gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/60 px-4 py-2.5 backdrop-blur-md">
+      <div className="flex items-center gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/70 px-3 py-2 backdrop-blur-md sm:gap-3 sm:px-4">
         <button
           onClick={togglePlay}
           disabled={keyframes.length < 2}
-          className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-violet-600/20 transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex shrink-0 items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lg shadow-violet-600/20 transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <span className="flex items-center">
-            {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-          </span>
-          <span>{isPlaying ? 'Pausar' : 'Reproducir'}</span>
+          {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          <span className="hidden sm:inline">{isPlaying ? 'Pausar' : 'Reproducir'}</span>
         </button>
 
-        <div className="flex flex-1 items-center gap-2 overflow-x-auto py-0.5">
+        <div className="flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5 sm:gap-2">
           {keyframes.map((kf, idx) => (
             <div
               key={kf.id}
@@ -1637,12 +1892,12 @@ export default function TacticalBoard() {
                 setEditingKfIdx(idx);
                 setEditingKfLabel(kf.label);
               }}
-              className={`group flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+              className={`group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition sm:px-3 sm:py-1.5 ${
                 idx === activeIndex
                   ? 'border-violet-500/80 bg-violet-600/20 text-violet-200'
                   : 'border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
               }`}
-              title="Doble clic para renombrar este paso"
+              title="Doble clic para renombrar"
             >
               {editingKfIdx === idx ? (
                 <input
@@ -1655,7 +1910,7 @@ export default function TacticalBoard() {
                     if (e.key === 'Escape') setEditingKfIdx(null);
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-28 rounded bg-zinc-950 px-1.5 py-0.5 text-xs text-zinc-100 outline-none ring-1 ring-violet-500"
+                  className="w-24 rounded bg-zinc-950 px-1.5 py-0.5 text-xs text-zinc-100 outline-none ring-1 ring-violet-500"
                 />
               ) : (
                 <span>{kf.label}</span>
@@ -1667,7 +1922,7 @@ export default function TacticalBoard() {
                     e.stopPropagation();
                     deleteKeyframe(idx);
                   }}
-                  className="text-zinc-500 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+                  className="text-zinc-500 transition hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -1677,10 +1932,10 @@ export default function TacticalBoard() {
 
           <button
             onClick={addKeyframe}
-            className="flex items-center gap-1 rounded-xl border border-dashed border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-violet-500 hover:text-violet-300"
+            className="flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-zinc-700 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-violet-500 hover:text-violet-300 sm:px-3 sm:py-1.5"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Agregar Paso</span>
+            <span>Paso</span>
           </button>
         </div>
       </div>
