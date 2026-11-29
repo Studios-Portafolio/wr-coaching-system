@@ -18,6 +18,8 @@ import {
   Loader2,
   Sparkles,
   Briefcase,
+  Calendar,
+  Clock,
 } from 'lucide-react';
 import {
   WR_CHAMPIONS,
@@ -29,6 +31,7 @@ import { api } from '../services/api';
 type PoolTier = 'S-Tier' | 'Comfort' | 'Situacional' | 'Práctica';
 type PlayerStatus = 'Titular' | 'Suplente' | 'Manager';
 type RoleFilterType = 'ALL' | LaneType | 'MANAGER';
+type ScheduleType = 'Scrim' | 'VOD Review' | 'Torneo' | 'Reunión' | 'Descanso';
 
 interface PoolEntry {
   championId: string;
@@ -50,8 +53,29 @@ interface ScrimMinimal {
   ourComp: string[];
 }
 
+interface ScheduleEvent {
+  id: string;
+  day: string;
+  time: string;
+  type: ScheduleType;
+  title: string;
+  opponent: string;
+  notes: string;
+}
+
+const FETCH_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:4000';
 const ROLES: LaneType[] = ['TOP', 'JG', 'MID', 'ADC', 'SUP'];
 const TIERS: PoolTier[] = ['S-Tier', 'Comfort', 'Situacional', 'Práctica'];
+const WEEK_DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const SCHEDULE_TYPES: ScheduleType[] = ['Scrim', 'VOD Review', 'Torneo', 'Reunión', 'Descanso'];
+
+const SCHEDULE_TYPE_STYLES: Record<ScheduleType, string> = {
+  Scrim: 'border-violet-500/40 bg-violet-500/15 text-violet-300',
+  'VOD Review': 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+  Torneo: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  Reunión: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  Descanso: 'border-zinc-700 bg-zinc-800/80 text-zinc-400',
+};
 
 const TIER_STYLES: Record<PoolTier, string> = {
   'S-Tier': 'border-amber-500/40 bg-amber-500/15 text-amber-300',
@@ -179,14 +203,16 @@ const normalizePlayer = (raw: any): Player => {
 export default function RosterPool() {
   const [players, setPlayers] = useState<Player[]>([]);
   const [scrims, setScrims] = useState<ScrimMinimal[]>([]);
+  const [schedule, setSchedule] = useState<ScheduleEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [viewMode, setViewMode] = useState<'cards' | 'matrix'>('cards');
+  const [viewMode, setViewMode] = useState<'cards' | 'matrix' | 'schedule'>('cards');
   const [roleFilter, setRoleFilter] = useState<RoleFilterType>('ALL');
   const [copied, setCopied] = useState(false);
 
+  // Modal Integrante
   const [playerModalOpen, setPlayerModalOpen] = useState(false);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [formIgn, setFormIgn] = useState('');
@@ -195,10 +221,19 @@ export default function RosterPool() {
   const [formRank, setFormRank] = useState('Sovereign');
   const [formNotes, setFormNotes] = useState('');
 
+  // Modal Pool
   const [editingPoolPlayerId, setEditingPoolPlayerId] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<PoolTier>('S-Tier');
   const [champSearch, setChampSearch] = useState('');
   const [champLaneFilter, setChampLaneFilter] = useState<'ALL' | LaneType>('ALL');
+
+  // Formulario Agenda Semanal
+  const [schDay, setSchDay] = useState('Lunes');
+  const [schTime, setSchTime] = useState('20:00');
+  const [schType, setSchType] = useState<ScheduleType>('Scrim');
+  const [schTitle, setSchTitle] = useState('');
+  const [schOpponent, setSchOpponent] = useState('');
+  const [schNotes, setSchNotes] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -206,13 +241,17 @@ export default function RosterPool() {
       setLoading(true);
       setError(null);
       try {
-        const [rosterRes, scrimsRes] = await Promise.all([
+        const [rosterRes, scrimsRes, scheduleRes] = await Promise.all([
           api.roster.getAll(),
           api.scrims.getAll().catch(() => []),
+          fetch(`${FETCH_BASE_URL}/api/schedule`)
+            .then((r) => (r.ok ? r.json() : []))
+            .catch(() => []),
         ]);
         if (!active) return;
         setPlayers(Array.isArray(rosterRes) ? rosterRes.map(normalizePlayer) : []);
         setScrims(Array.isArray(scrimsRes) ? scrimsRes : []);
+        setSchedule(Array.isArray(scheduleRes) ? scheduleRes : []);
       } catch (err: any) {
         if (!active) return;
         setError(err?.message || 'No se pudo conectar con el servidor.');
@@ -378,7 +417,9 @@ export default function RosterPool() {
 
     const previous = players;
     setPlayers((prev) =>
-      prev.map((p) => (p.id === target.id ? { ...p, pool: updatedPool } : p))
+      prev.map((p) =>
+        p.id === target.id ? { ...p, pool: updatedPool } : p
+      )
     );
 
     try {
@@ -406,7 +447,9 @@ export default function RosterPool() {
     const previous = players;
 
     setPlayers((prev) =>
-      prev.map((p) => (p.id === playerId ? { ...p, pool: updatedPool } : p))
+      prev.map((p) =>
+        p.id === playerId ? { ...p, pool: updatedPool } : p
+      )
     );
 
     try {
@@ -424,7 +467,79 @@ export default function RosterPool() {
     }
   };
 
+  // Funciones Agenda Semanal
+  const handleAddScheduleEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = schTitle.trim() || `${schType}${schOpponent.trim() ? ` vs ${schOpponent.trim()}` : ''}`;
+    setSaving(true);
+    setError(null);
+
+    try {
+      const res = await fetch(`${FETCH_BASE_URL}/api/schedule`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          day: schDay,
+          time: schTime,
+          type: schType,
+          title,
+          opponent: schOpponent.trim(),
+          notes: schNotes.trim(),
+        }),
+      });
+      const created = await res.json();
+      if (!res.ok) throw new Error(created.error || 'No se pudo guardar el bloque.');
+      setSchedule((prev) => [...prev, created]);
+      setSchTitle('');
+      setSchOpponent('');
+      setSchNotes('');
+    } catch (err: any) {
+      setError(err?.message || 'Error guardando bloque en la agenda.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteScheduleEvent = async (id: string) => {
+    const prev = schedule;
+    setSchedule((list) => list.filter((ev) => ev.id !== id));
+    try {
+      const res = await fetch(`${FETCH_BASE_URL}/api/schedule/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Error eliminando bloque');
+    } catch (err: any) {
+      setSchedule(prev);
+      setError(err?.message || 'No se pudo eliminar el bloque.');
+    }
+  };
+
+  const copyScheduleToDiscord = async () => {
+    const lines = ['📅 **AGENDA SEMANAL DEL EQUIPO**', ''];
+    WEEK_DAYS.forEach((day) => {
+      const dayEvents = schedule
+        .filter((e) => e.day === day)
+        .sort((a, b) => a.time.localeCompare(b.time));
+      if (dayEvents.length === 0) return;
+      lines.push(`**${day.toUpperCase()}**`);
+      dayEvents.forEach((ev) => {
+        lines.push(
+          `• \`${ev.time}\` **[${ev.type}]** ${ev.title}${ev.notes ? ` — _${ev.notes}_` : ''}`
+        );
+      });
+      lines.push('');
+    });
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  };
+
   const copyRosterToDiscord = async () => {
+    if (viewMode === 'schedule') {
+      return copyScheduleToDiscord();
+    }
+
     const lines = ['🛡️ **PLANTILLA & CHAMPION POOL (FEARLESS READY)**', ''];
     const activePlayers = players
       .filter((p) => p.status !== 'Manager')
@@ -499,7 +614,7 @@ export default function RosterPool() {
             </div>
             <div>
               <h2 className="text-xs font-bold text-zinc-100 sm:text-sm">
-                Plantilla, Staff & Pool
+                Plantilla, Staff & Agenda
               </h2>
               <p className="text-[11px] text-zinc-400">
                 Supabase · Sincronizado con Scrims
@@ -540,13 +655,28 @@ export default function RosterPool() {
               <Table2 className="h-3.5 w-3.5" />
               <span>Matriz Bo5</span>
             </button>
+            <button
+              onClick={() => setViewMode('schedule')}
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                viewMode === 'schedule'
+                  ? 'bg-violet-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              <span>Agenda ({schedule.length})</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={copyRosterToDiscord}
               className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 sm:px-3"
-              title="Copiar plantilla y pools para Discord"
+              title={
+                viewMode === 'schedule'
+                  ? 'Copiar horario semanal para Discord'
+                  : 'Copiar plantilla y pools para Discord'
+              }
             >
               {copied ? (
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -635,11 +765,128 @@ export default function RosterPool() {
         </div>
       </div>
 
-      {/* ESTADO DE CARGA O TABLA VACÍA */}
+      {/* CONTENIDO PRINCIPAL */}
       {loading ? (
         <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 text-zinc-400">
           <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
-          <p className="text-xs">Cargando plantilla desde Supabase...</p>
+          <p className="text-xs">Cargando plantilla y agenda desde Supabase...</p>
+        </div>
+      ) : viewMode === 'schedule' ? (
+        /* VISTA 3: AGENDA SEMANAL DEL MANAGER */
+        <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+          <form
+            onSubmit={handleAddScheduleEvent}
+            className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 lg:grid-cols-6"
+          >
+            <select
+              value={schDay}
+              onChange={(e) => setSchDay(e.target.value)}
+              className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-violet-500"
+            >
+              {WEEK_DAYS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="time"
+              value={schTime}
+              onChange={(e) => setSchTime(e.target.value)}
+              className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-violet-500"
+            />
+
+            <select
+              value={schType}
+              onChange={(e) => setSchType(e.target.value as ScheduleType)}
+              className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-violet-500"
+            >
+              {SCHEDULE_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={schTitle}
+              onChange={(e) => setSchTitle(e.target.value)}
+              placeholder="Ej: Bloque Bo3 vs Apex"
+              className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500 lg:col-span-2"
+            />
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="col-span-2 flex items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40 lg:col-span-1"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Agregar</span>
+            </button>
+          </form>
+
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:min-h-0 lg:flex-1 lg:grid-cols-4 lg:overflow-y-auto lg:pr-1 xl:grid-cols-7">
+            {WEEK_DAYS.map((day) => {
+              const events = schedule
+                .filter((ev) => ev.day === day)
+                .sort((a, b) => a.time.localeCompare(b.time));
+
+              return (
+                <div
+                  key={day}
+                  className="flex flex-col rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-2.5"
+                >
+                  <div className="mb-2 flex items-center justify-between border-b border-zinc-800 pb-1.5">
+                    <span className="text-xs font-bold text-zinc-100">{day}</span>
+                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                      {events.length}
+                    </span>
+                  </div>
+
+                  {events.length === 0 ? (
+                    <p className="py-4 text-center text-[11px] text-zinc-600">Libre</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {events.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="group rounded-lg border border-zinc-800 bg-zinc-950/80 p-2"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="flex items-center gap-1 font-mono text-[10px] font-bold text-zinc-300">
+                              <Clock className="h-2.5 w-2.5 text-violet-400" />
+                              {ev.time}
+                            </span>
+                            <button
+                              onClick={() => handleDeleteScheduleEvent(ev.id)}
+                              className="text-zinc-500 transition hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
+                              title="Eliminar bloque"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+
+                          <span
+                            className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                              SCHEDULE_TYPE_STYLES[ev.type] || SCHEDULE_TYPE_STYLES.Scrim
+                            }`}
+                          >
+                            {ev.type}
+                          </span>
+
+                          <p className="mt-1 text-xs font-semibold leading-snug text-zinc-100">
+                            {ev.title}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       ) : players.length === 0 ? (
         <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/40 p-6 text-center">
@@ -734,7 +981,6 @@ export default function RosterPool() {
                       }`}
                     >
                       <div>
-                        {/* Encabezado */}
                         <div className="flex items-start justify-between gap-2 border-b border-zinc-800/80 pb-3">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -792,7 +1038,6 @@ export default function RosterPool() {
                           </div>
                         </div>
 
-                        {/* Contenido según si es Manager o Jugador */}
                         {isManager ? (
                           <div className="mt-3 space-y-2">
                             <p className="text-xs leading-relaxed text-zinc-300">
@@ -865,7 +1110,6 @@ export default function RosterPool() {
                         )}
                       </div>
 
-                      {/* Pie */}
                       {isManager ? (
                         <div className="mt-4 flex items-center justify-between border-t border-violet-500/20 pt-2.5 text-[11px]">
                           <span className="font-semibold text-violet-300">

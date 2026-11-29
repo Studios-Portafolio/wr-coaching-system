@@ -11,11 +11,18 @@ import {
   X,
   RefreshCw,
   Crown,
+  Plus,
+  Clock,
+  Copy,
+  Check,
+  Search,
+  CalendarPlus,
 } from 'lucide-react';
 
 const FETCH_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:4000';
 const TOKEN_KEY = 'wr_coaching_session_token';
 const USER_KEY = 'wr_coaching_session_user';
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface AuthGateProps {
   children: React.ReactNode;
@@ -30,10 +37,23 @@ interface ActiveSession {
   isCurrent: boolean;
 }
 
-const daysRemaining = (expiresAt: number) => {
+const getTimeBreakdown = (expiresAt: number) => {
   const diff = Math.max(0, expiresAt - Date.now());
-  return Math.ceil(diff / (24 * 60 * 60 * 1000));
+  const days = Math.floor(diff / (24 * 60 * 60 * 1000));
+  const hours = Math.floor((diff % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+  const pct = Math.max(2, Math.min(100, Math.round((diff / THIRTY_DAYS_MS) * 100)));
+  return { days, hours, pct };
 };
+
+const formatDateTime = (ms: number) =>
+  new Date(ms).toLocaleString('es-VE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
 
 export default function AuthGate({ children }: AuthGateProps) {
   const [checking, setChecking] = useState(true);
@@ -48,11 +68,19 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  // Panel de Accesos (solo visible para Admin)
+  // Panel de Accesos (Solo Admin)
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [extendingId, setExtendingId] = useState<string | null>(null);
+  const [adminSearch, setAdminSearch] = useState('');
   const [adminError, setAdminError] = useState<string | null>(null);
+
+  // Generador rápido de código desde el Panel Admin
+  const [inviteName, setInviteName] = useState('');
+  const [generatingCode, setGeneratingCode] = useState(false);
+  const [generatedCode, setGeneratedCode] = useState<{ code: string; name: string } | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     const wakeTimer = setTimeout(() => setWakingUp(true), 2800);
@@ -109,6 +137,34 @@ export default function AuthGate({ children }: AuthGateProps) {
     }
   };
 
+  const handleExtendSession = async (sessionId: string, days = 30) => {
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) return;
+    setExtendingId(sessionId);
+    setAdminError(null);
+
+    try {
+      const res = await fetch(`${FETCH_BASE_URL}/api/auth/sessions/${sessionId}/extend`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ days }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se pudo extender el acceso.');
+
+      setSessions((prev) =>
+        prev.map((s) => (s.id === sessionId ? { ...s, expiresAt: data.expiresAt } : s))
+      );
+    } catch (err: any) {
+      setAdminError(err?.message || 'Error extendiendo sesión.');
+    } finally {
+      setExtendingId(null);
+    }
+  };
+
   const handleRevokeSession = async (sessionId: string) => {
     const token = localStorage.getItem(TOKEN_KEY);
     if (!token) return;
@@ -127,8 +183,49 @@ export default function AuthGate({ children }: AuthGateProps) {
     }
   };
 
+  const handleGenerateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const token = localStorage.getItem(TOKEN_KEY);
+    const cleanName = inviteName.trim();
+    if (!token || !cleanName) return;
+
+    setGeneratingCode(true);
+    setAdminError(null);
+    try {
+      const res = await fetch(`${FETCH_BASE_URL}/api/auth/generate-code`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name: cleanName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se pudo generar el código.');
+
+      setGeneratedCode({ code: data.code, name: data.name });
+      setInviteName('');
+    } catch (err: any) {
+      setAdminError(err?.message || 'Error generando código.');
+    } finally {
+      setGeneratingCode(false);
+    }
+  };
+
+  const copyGeneratedCode = async () => {
+    if (!generatedCode) return;
+    try {
+      await navigator.clipboard.writeText(
+        `🔐 Código de acceso WR Coaching OS para ${generatedCode.name}: ${generatedCode.code} (válido 15 min)`
+      );
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {}
+  };
+
   const openAdminPanel = () => {
     setShowAdminPanel(true);
+    setGeneratedCode(null);
     fetchSessions();
   };
 
@@ -195,6 +292,10 @@ export default function AuthGate({ children }: AuthGateProps) {
     setError(null);
   };
 
+  const filteredSessions = sessions.filter((s) =>
+    s.name.toLowerCase().includes(adminSearch.toLowerCase())
+  );
+
   if (checking) {
     return (
       <div className="flex h-[100dvh] w-screen flex-col items-center justify-center gap-2 bg-zinc-950 px-6 text-center text-zinc-300">
@@ -239,12 +340,13 @@ export default function AuthGate({ children }: AuthGateProps) {
           </button>
         </div>
 
-        {/* MODAL PANEL DE ACCESOS (SOLO ADMIN) */}
+        {/* MODAL PANEL DE ACCESOS PRO (SOLO ADMIN) */}
         {showAdminPanel && isAdmin && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
-            <div className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5">
+            <div className="flex max-h-[88dvh] w-full max-w-xl flex-col rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5">
+              {/* Header */}
               <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-3">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
                     <Users className="h-4 w-4" />
                   </div>
@@ -253,7 +355,7 @@ export default function AuthGate({ children }: AuthGateProps) {
                       Panel de Accesos ({sessions.length})
                     </h3>
                     <p className="text-[11px] text-zinc-400">
-                      Sesiones activas de 30 días · Revoca el acceso al instante
+                      Control de suscripciones · Extiende +30 días, genera códigos o revoca
                     </p>
                   </div>
                 </div>
@@ -278,65 +380,173 @@ export default function AuthGate({ children }: AuthGateProps) {
                 </div>
               </div>
 
+              {/* Generador instantáneo de código */}
+              <form
+                onSubmit={handleGenerateInvite}
+                className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-2.5"
+              >
+                <input
+                  type="text"
+                  value={inviteName}
+                  onChange={(e) => setInviteName(e.target.value)}
+                  placeholder="IGN para generar código directo..."
+                  className="min-w-[160px] flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-amber-500"
+                />
+                <button
+                  type="submit"
+                  disabled={generatingCode || !inviteName.trim()}
+                  className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-400 disabled:opacity-40"
+                >
+                  {generatingCode ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Generar Código</span>
+                </button>
+              </form>
+
+              {generatedCode && (
+                <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2">
+                  <div className="text-xs text-emerald-200">
+                    Código para <strong>{generatedCode.name}</strong>:{' '}
+                    <span className="ml-1 rounded bg-zinc-950 px-2 py-0.5 font-mono text-sm font-extrabold tracking-widest text-amber-300">
+                      {generatedCode.code}
+                    </span>
+                  </div>
+                  <button
+                    onClick={copyGeneratedCode}
+                    className="flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copiedCode ? 'Copiado' : 'Copiar'}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Buscador */}
+              <div className="relative mb-3">
+                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+                <input
+                  type="text"
+                  value={adminSearch}
+                  onChange={(e) => setAdminSearch(e.target.value)}
+                  placeholder="Buscar miembro por nombre o IGN..."
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-7 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
+                />
+                {adminSearch && (
+                  <button
+                    onClick={() => setAdminSearch('')}
+                    className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
               {adminError && (
                 <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
                   {adminError}
                 </div>
               )}
 
+              {/* Lista detallada de sesiones */}
               <div className="flex-1 space-y-2 overflow-y-auto pr-1">
                 {loadingSessions ? (
                   <div className="flex items-center justify-center gap-2 py-10 text-xs text-zinc-400">
                     <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
                     <span>Cargando sesiones activas...</span>
                   </div>
-                ) : sessions.length === 0 ? (
+                ) : filteredSessions.length === 0 ? (
                   <p className="py-10 text-center text-xs text-zinc-500">
-                    No hay sesiones activas registradas.
+                    No se encontraron sesiones activas.
                   </p>
                 ) : (
-                  sessions.map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-xs font-bold text-zinc-100">
-                            {s.name}
-                          </span>
-                          {s.isAdmin ? (
-                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
-                              ADMIN
-                            </span>
-                          ) : (
-                            <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-bold text-violet-300">
-                              MIEMBRO
-                            </span>
-                          )}
-                          {s.isCurrent && (
-                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
-                              Tú
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-[10px] text-zinc-500">
-                          Vence en {daysRemaining(s.expiresAt)} días ·{' '}
-                          {new Date(s.expiresAt).toLocaleDateString('es-VE')}
-                        </p>
-                      </div>
+                  filteredSessions.map((s) => {
+                    const { days, hours, pct } = getTimeBreakdown(s.expiresAt);
+                    const barColor =
+                      days <= 3
+                        ? 'bg-red-500'
+                        : days <= 7
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400';
 
-                      {!s.isCurrent && (
-                        <button
-                          onClick={() => handleRevokeSession(s.id)}
-                          className="flex shrink-0 items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 transition hover:bg-red-500/25"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          <span>Revocar</span>
-                        </button>
-                      )}
-                    </div>
-                  ))
+                    return (
+                      <div
+                        key={s.id}
+                        className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-xs font-bold text-zinc-100">
+                                {s.name}
+                              </span>
+                              {s.isAdmin ? (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                                  ADMIN
+                                </span>
+                              ) : (
+                                <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-bold text-violet-300">
+                                  MIEMBRO
+                                </span>
+                              )}
+                              {s.isCurrent && (
+                                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
+                                  Tú
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-zinc-400">
+                              <span className="flex items-center gap-1 font-mono font-semibold text-zinc-200">
+                                <Clock className="h-3 w-3 text-amber-400" />
+                                {days}d {hours}h restantes
+                              </span>
+                              <span>Vence: {formatDateTime(s.expiresAt)}</span>
+                              <span className="text-zinc-500">
+                                Ingresó: {new Date(s.createdAt).toLocaleDateString('es-VE')}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              onClick={() => handleExtendSession(s.id, 30)}
+                              disabled={extendingId === s.id}
+                              title="Sumar 30 días adicionales a esta cuenta"
+                              className="flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-40"
+                            >
+                              {extendingId === s.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <CalendarPlus className="h-3 w-3" />
+                              )}
+                              <span>+30d</span>
+                            </button>
+
+                            {!s.isCurrent && (
+                              <button
+                                onClick={() => handleRevokeSession(s.id)}
+                                className="flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1.5 text-[11px] font-semibold text-red-300 transition hover:bg-red-500/25"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span className="hidden sm:inline">Revocar</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Barra de progreso del mes */}
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                          <div
+                            className={`h-full rounded-full transition-all ${barColor}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
