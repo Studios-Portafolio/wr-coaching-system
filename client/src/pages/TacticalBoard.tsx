@@ -13,6 +13,7 @@ import {
 import {
   Pencil,
   MousePointer2,
+  Hand,
   ArrowUpRight,
   Eraser,
   Eye,
@@ -128,7 +129,6 @@ const CATEGORY_STYLES: Record<PlayCategory, string> = {
   Teamfight: 'border-red-500/30 bg-red-500/15 text-red-300',
 };
 
-// Coordenadas calibradas dentro del marco real del minimapa
 const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: number }> = [
   // Lado Azul
   { id: 'bt-top-1', team: 'blue', x: 108, y: 192 },
@@ -419,7 +419,7 @@ function ChampionTokenNode({
 
 export default function TacticalBoard() {
   const [tool, setTool] = useState<
-    'select' | 'draw' | 'arrow' | 'eraser' | 'ping-attack' | 'ping-danger' | 'ping-rotate'
+    'select' | 'pan' | 'draw' | 'arrow' | 'eraser' | 'ping-attack' | 'ping-danger' | 'ping-rotate'
   >('select');
   const [drawColor, setDrawColor] = useState('#facc15');
   const [showVision, setShowVision] = useState(true);
@@ -428,7 +428,10 @@ export default function TacticalBoard() {
 
   const [waveMenuTeam, setWaveMenuTeam] = useState<'blue' | 'red' | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Zoom y posición del mapa (controlados solo cuando se usa la Mano o Zoom)
   const [zoom, setZoom] = useState(1);
+  const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<any>(null);
@@ -458,7 +461,7 @@ export default function TacticalBoard() {
   const [playCategory, setPlayCategory] = useState<PlayCategory>('Dragón');
   const [activePlayId, setActivePlayId] = useState<string | null>(null);
 
-  // Imagen del minimapa (inmóvil de fondo)
+  // Imagen del minimapa
   const [mapImage, setMapImage] = useState<HTMLImageElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -470,8 +473,8 @@ export default function TacticalBoard() {
   const currentFrame = keyframes[activeIndex] || keyframes[0];
   const displayTokens = animatedTokens || currentFrame.tokens;
   const displayMinions = animatedMinions || currentFrame.minions;
-  const renderedSize = Math.round(boardSize * zoom);
-  const totalScale = renderedSize / LOGICAL_SIZE;
+  const baseScale = boardSize / LOGICAL_SIZE;
+  const totalScale = baseScale * zoom;
 
   useEffect(() => {
     let active = true;
@@ -513,10 +516,10 @@ export default function TacticalBoard() {
     const updateSize = () => {
       const { clientWidth, clientHeight } = el;
       const isMobile = window.innerWidth < 1024;
-      const padX = isMobile ? 16 : 92;
-      const padY = isMobile ? 16 : 64;
+      const padX = isMobile ? 16 : 136;
+      const padY = isMobile ? 16 : 104;
       const available = Math.min(clientWidth - padX, clientHeight - padY);
-      setBoardSize(Math.max(260, Math.min(available, 880)));
+      setBoardSize(Math.max(260, Math.min(available, 860)));
     };
 
     updateSize();
@@ -563,7 +566,67 @@ export default function TacticalBoard() {
   };
 
   const applyZoom = (nextZoom: number) => {
-    setZoom(Math.max(0.8, Math.min(2.0, Number(nextZoom.toFixed(2)))));
+    const clamped = Math.max(0.8, Math.min(2.5, Number(nextZoom.toFixed(2))));
+    const center = boardSize / 2;
+    const oldScale = baseScale * zoom;
+    const newScale = baseScale * clamped;
+
+    if (clamped <= 1) {
+      setZoom(clamped);
+      setStagePos({ x: 0, y: 0 });
+      return;
+    }
+
+    const pointTo = {
+      x: (center - stagePos.x) / oldScale,
+      y: (center - stagePos.y) / oldScale,
+    };
+
+    setZoom(clamped);
+    setStagePos({
+      x: center - pointTo.x * newScale,
+      y: center - pointTo.y * newScale,
+    });
+  };
+
+  const resetView = () => {
+    setZoom(1);
+    setStagePos({ x: 0, y: 0 });
+  };
+
+  const handleWheel = (e: any) => {
+    e.evt.preventDefault();
+    const stage = e.target.getStage();
+    if (!stage) return;
+
+    const oldScale = totalScale;
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const scaleBy = 1.12;
+    const direction = e.evt.deltaY > 0 ? -1 : 1;
+    const nextZoom = Math.max(
+      0.8,
+      Math.min(2.5, Number((direction > 0 ? zoom * scaleBy : zoom / scaleBy).toFixed(2)))
+    );
+    const newScale = baseScale * nextZoom;
+
+    if (nextZoom <= 1) {
+      setZoom(nextZoom);
+      setStagePos({ x: 0, y: 0 });
+      return;
+    }
+
+    const mousePointTo = {
+      x: (pointer.x - stagePos.x) / oldScale,
+      y: (pointer.y - stagePos.y) / oldScale,
+    };
+
+    setZoom(nextZoom);
+    setStagePos({
+      x: pointer.x - mousePointTo.x * newScale,
+      y: pointer.y - mousePointTo.y * newScale,
+    });
   };
 
   const applyPreset = (presetKey: keyof typeof TACTICAL_PRESETS) => {
@@ -778,7 +841,6 @@ export default function TacticalBoard() {
     broadcast(next, activeIndex);
   };
 
-  // Borrador selectivo: borra líneas, flechas o pings al pasar por encima
   const eraseAtPoint = (px: number, py: number) => {
     const threshold = 16;
     setKeyframes((prev) =>
@@ -826,6 +888,7 @@ export default function TacticalBoard() {
   };
 
   const handlePointerDown = (e: any) => {
+    if (tool === 'pan' || tool === 'select') return;
     const pos = e.target.getStage()?.getRelativePointerPosition();
     if (!pos) return;
 
@@ -882,6 +945,7 @@ export default function TacticalBoard() {
   };
 
   const handlePointerMove = (e: any) => {
+    if (tool === 'pan' || tool === 'select') return;
     const point = e.target.getStage()?.getRelativePointerPosition();
     if (!point) return;
 
@@ -1078,7 +1142,7 @@ export default function TacticalBoard() {
     setAnimatedTokens(null);
     setAnimatedMinions(null);
     setActivePlayId(null);
-    setZoom(1);
+    resetView();
     const fresh = createInitialKeyframes();
     setKeyframes(fresh);
     setActiveIndex(0);
@@ -1118,7 +1182,7 @@ export default function TacticalBoard() {
               Pizarra Táctica — Studio
             </h2>
             <p className="hidden text-[11px] text-zinc-400 sm:block">
-              Mapa fijo · Usa el borrador para quitar trazos · Agranda el mapa con + / -
+              Usa la Mano para mover el mapa · Borrador para quitar trazos · Rueda o +/- para zoom
             </p>
           </div>
         </div>
@@ -1188,7 +1252,7 @@ export default function TacticalBoard() {
                 ? 'border-violet-500 bg-violet-600 text-white'
                 : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800'
             }`}
-            title={isFullscreen ? 'Salir de pantalla grande' : 'Agrandar pizarra (Pantalla completa)'}
+            title={isFullscreen ? 'Salir de pantalla grande' : 'Pantalla completa'}
           >
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
@@ -1208,9 +1272,16 @@ export default function TacticalBoard() {
         <button
           onClick={() => setTool('select')}
           className={`shrink-0 rounded-xl p-2 ${tool === 'select' ? 'bg-violet-600 text-white' : 'text-zinc-400'}`}
-          title="Mover"
+          title="Mover fichas"
         >
           <MousePointer2 className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => setTool('pan')}
+          className={`shrink-0 rounded-xl p-2 ${tool === 'pan' ? 'bg-violet-600 text-white' : 'text-zinc-400'}`}
+          title="Mover mapa"
+        >
+          <Hand className="h-4 w-4" />
         </button>
         <button
           onClick={() => setTool('arrow')}
@@ -1313,17 +1384,17 @@ export default function TacticalBoard() {
         ))}
       </div>
 
-      {/* ZONA CENTRAL: Lienzo Inmóvil + Panel Derecho (Drawer en móvil) */}
+      {/* ZONA CENTRAL: Lienzo con Overflow Hidden + Docks Ordenados */}
       <div className="relative flex min-h-0 flex-1 gap-3 overflow-hidden">
         <div
           ref={containerRef}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.08)_0%,_rgba(9,9,11,0.97)_75%)] p-2 sm:p-3"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.08)_0%,_rgba(9,9,11,0.97)_75%)] p-2 sm:p-3"
         >
           {/* DOCK FLOTANTE IZQUIERDO (solo PC) */}
-          <div className="fixed left-auto z-20 hidden flex-col items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur-md lg:absolute lg:left-3 lg:top-1/2 lg:flex lg:-translate-y-1/2">
+          <div className="absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col items-center gap-1 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => setTool('select')}
-              className={`rounded-xl p-2 transition ${
+              className={`rounded-xl p-1.5 transition ${
                 tool === 'select'
                   ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
@@ -1334,8 +1405,20 @@ export default function TacticalBoard() {
             </button>
 
             <button
+              onClick={() => setTool('pan')}
+              className={`rounded-xl p-1.5 transition ${
+                tool === 'pan'
+                  ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30'
+                  : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
+              }`}
+              title="Mover mapa a tu antojo"
+            >
+              <Hand className="h-4 w-4" />
+            </button>
+
+            <button
               onClick={() => setTool('arrow')}
-              className={`rounded-xl p-2 transition ${
+              className={`rounded-xl p-1.5 transition ${
                 tool === 'arrow'
                   ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
@@ -1347,7 +1430,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setTool('draw')}
-              className={`rounded-xl p-2 transition ${
+              className={`rounded-xl p-1.5 transition ${
                 tool === 'draw'
                   ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
@@ -1359,7 +1442,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setTool('eraser')}
-              className={`rounded-xl p-2 transition ${
+              className={`rounded-xl p-1.5 transition ${
                 tool === 'eraser'
                   ? 'bg-pink-600 text-white shadow-md shadow-pink-600/30'
                   : 'text-pink-300 hover:bg-zinc-800 hover:text-pink-200'
@@ -1373,7 +1456,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setTool('ping-attack')}
-              className={`rounded-xl p-2 transition ${
+              className={`rounded-xl p-1.5 transition ${
                 tool === 'ping-attack'
                   ? 'bg-red-600 text-white'
                   : 'text-red-400 hover:bg-zinc-800'
@@ -1385,7 +1468,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setTool('ping-danger')}
-              className={`rounded-xl p-2 transition ${
+              className={`rounded-xl p-1.5 transition ${
                 tool === 'ping-danger'
                   ? 'bg-amber-500 text-black'
                   : 'text-amber-400 hover:bg-zinc-800'
@@ -1397,7 +1480,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setTool('ping-rotate')}
-              className={`rounded-xl p-2 transition ${
+              className={`rounded-xl p-1.5 transition ${
                 tool === 'ping-rotate'
                   ? 'bg-sky-500 text-white'
                   : 'text-sky-400 hover:bg-zinc-800'
@@ -1416,7 +1499,7 @@ export default function TacticalBoard() {
                   setDrawColor(c);
                   if (tool !== 'arrow') setTool('draw');
                 }}
-                className={`h-4 w-4 rounded-full border-2 transition ${
+                className={`h-3.5 w-3.5 rounded-full border-2 transition ${
                   drawColor === c ? 'scale-125 border-white' : 'border-transparent opacity-80 hover:opacity-100'
                 }`}
                 style={{ backgroundColor: c }}
@@ -1428,7 +1511,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={undoLastDrawing}
-              className="rounded-xl p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+              className="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
               title="Deshacer último trazo"
             >
               <Undo2 className="h-4 w-4" />
@@ -1436,26 +1519,38 @@ export default function TacticalBoard() {
 
             <button
               onClick={clearDrawings}
-              className="rounded-xl p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
+              className="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-red-400"
               title="Borrar todos los trazos, flechas y pings"
             >
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
 
-          {/* STAGE DEL MINIMAPA — 100% INMÓVIL Y AMPLIABLE */}
+          {/* STAGE DEL MINIMAPA — ZOOM Y PAN INTERNO SIN DESBORDAR */}
           <div
-            className={`m-auto shrink-0 touch-none select-none overflow-hidden rounded-2xl border border-zinc-800/90 shadow-[0_0_50px_rgba(0,0,0,0.8)] ${
-              tool === 'eraser' ? 'cursor-crosshair' : ''
+            className={`touch-none select-none overflow-hidden rounded-2xl border border-zinc-800/90 shadow-[0_0_50px_rgba(0,0,0,0.8)] ${
+              tool === 'pan'
+                ? 'cursor-grab active:cursor-grabbing'
+                : tool === 'eraser'
+                ? 'cursor-crosshair'
+                : ''
             }`}
           >
             <Stage
               ref={stageRef}
-              width={renderedSize}
-              height={renderedSize}
+              width={boardSize}
+              height={boardSize}
               scaleX={totalScale}
               scaleY={totalScale}
-              draggable={false}
+              x={stagePos.x}
+              y={stagePos.y}
+              draggable={tool === 'pan'}
+              onDragEnd={(e) => {
+                if (tool === 'pan' && e.target === e.target.getStage()) {
+                  setStagePos({ x: e.target.x(), y: e.target.y() });
+                }
+              }}
+              onWheel={handleWheel}
               onMouseDown={handlePointerDown}
               onMouseMove={handlePointerMove}
               onMouseUp={handlePointerUp}
@@ -1463,7 +1558,7 @@ export default function TacticalBoard() {
               onTouchMove={handlePointerMove}
               onTouchEnd={handlePointerUp}
             >
-              {/* Capa 1: Mapa Inmóvil */}
+              {/* Capa 1: Mapa */}
               <Layer listening={false}>
                 {mapImage ? (
                   <KonvaImage
@@ -1679,18 +1774,18 @@ export default function TacticalBoard() {
             </Stage>
           </div>
 
-          {/* DOCK FLOTANTE INFERIOR IZQUIERDO (solo PC) */}
-          <div className="absolute bottom-3 left-3 z-20 hidden flex-wrap items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-2 py-1.5 shadow-2xl backdrop-blur-md lg:flex">
+          {/* DOCK FLOTANTE INFERIOR CENTRADO (solo PC, nunca choca con la izquierda ni la derecha) */}
+          <div className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => addWard('yellow')}
-              className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
+              className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
             >
               <Plus className="h-3 w-3" /> <span>Ward</span>
             </button>
 
             <button
               onClick={() => addWard('control')}
-              className="flex items-center gap-1 rounded-lg bg-pink-500/15 px-2.5 py-1 text-[11px] font-semibold text-pink-300 transition hover:bg-pink-500/25"
+              className="flex items-center gap-1 rounded-lg bg-pink-500/15 px-2 py-1 text-[11px] font-semibold text-pink-300 transition hover:bg-pink-500/25"
             >
               <Plus className="h-3 w-3" /> <span>Pink</span>
             </button>
@@ -1698,7 +1793,7 @@ export default function TacticalBoard() {
             <div className="relative">
               <button
                 onClick={() => setWaveMenuTeam(waveMenuTeam === 'blue' ? null : 'blue')}
-                className="flex items-center gap-1 rounded-lg bg-blue-500/15 px-2.5 py-1 text-[11px] font-semibold text-blue-300 transition hover:bg-blue-500/25"
+                className="flex items-center gap-1 rounded-lg bg-blue-500/15 px-2 py-1 text-[11px] font-semibold text-blue-300 transition hover:bg-blue-500/25"
               >
                 <Plus className="h-3 w-3" /> <span>Oleada</span>
               </button>
@@ -1720,7 +1815,7 @@ export default function TacticalBoard() {
             <div className="relative">
               <button
                 onClick={() => setWaveMenuTeam(waveMenuTeam === 'red' ? null : 'red')}
-                className="flex items-center gap-1 rounded-lg bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-300 transition hover:bg-red-500/25"
+                className="flex items-center gap-1 rounded-lg bg-red-500/15 px-2 py-1 text-[11px] font-semibold text-red-300 transition hover:bg-red-500/25"
               >
                 <Plus className="h-3 w-3" /> <span>Oleada</span>
               </button>
@@ -1743,7 +1838,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setShowTurrets(!showTurrets)}
-              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                 showTurrets
                   ? 'bg-violet-600/25 text-violet-200 ring-1 ring-violet-500/50'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
@@ -1755,7 +1850,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setShowObjectives(!showObjectives)}
-              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                 showObjectives
                   ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
@@ -1767,7 +1862,7 @@ export default function TacticalBoard() {
 
             <button
               onClick={() => setShowVision(!showVision)}
-              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                 showVision
                   ? 'bg-zinc-800 text-zinc-100'
                   : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300'
@@ -1778,7 +1873,7 @@ export default function TacticalBoard() {
             </button>
           </div>
 
-          {/* CONTROL DE AGRANDAR MAPA (PC y Teléfono) */}
+          {/* CONTROL DE ZOOM (PC y Teléfono) */}
           <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1 shadow-2xl backdrop-blur-md sm:bottom-3 sm:right-3">
             <button
               onClick={() => applyZoom(zoom - 0.2)}
@@ -1788,9 +1883,9 @@ export default function TacticalBoard() {
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
             <button
-              onClick={() => setZoom(1)}
+              onClick={resetView}
               className="min-w-[44px] rounded-lg px-1.5 py-1 text-center font-mono text-[11px] font-semibold text-zinc-100 hover:bg-zinc-800"
-              title="Restablecer al 100%"
+              title="Centrar y restablecer al 100%"
             >
               {Math.round(zoom * 100)}%
             </button>
