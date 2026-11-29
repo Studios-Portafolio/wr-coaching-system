@@ -24,11 +24,24 @@ import {
   Link as LinkIcon,
   Keyboard,
   Loader2,
+  Radio,
+  ExternalLink,
+  MessageSquare,
+  Bookmark,
 } from 'lucide-react';
 import { socket } from '../lib/socket';
-import { api, API_URL } from '../services/api';
+import { api } from '../services/api';
 
 type NoteTag = 'Macro' | 'Teamfight' | 'Error' | 'Buena';
+
+type PlatformType =
+  | 'youtube'
+  | 'twitch-live'
+  | 'twitch-vod'
+  | 'twitch-clip'
+  | 'tiktok-video'
+  | 'tiktok-live'
+  | 'local';
 
 interface VodNote {
   id: string;
@@ -51,16 +64,23 @@ interface TacticalArrow {
 
 interface ChannelVideo {
   videoId: string;
+  dbId?: string; // ID en Supabase si fue guardado por el usuario
+  platform: PlatformType;
+  embedId?: string; // canal de Twitch, id de VOD/Clip de Twitch, id de TikTok o @usuario
   title: string;
   published: string;
   channelName: string;
   thumbnail: string;
   url: string;
+  isLive?: boolean;
+  isSaved?: boolean;
   isLocal?: boolean;
   localUrl?: string;
 }
 
 const ROOM_ID = 'room:vod:main';
+const CATALOG_STORAGE_KEY = '__STREAM_CATALOG__';
+const FETCH_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:4000';
 
 const TAG_STYLES: Record<NoteTag, string> = {
   Macro: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
@@ -81,6 +101,47 @@ const FILTER_CHIPS = [
   { label: 'China', query: 'CHINA' },
 ];
 
+const PLATFORM_META: Record<
+  PlatformType,
+  { label: string; badgeClass: string; avatarText: string }
+> = {
+  youtube: {
+    label: 'YOUTUBE',
+    badgeClass: 'bg-red-600/90 text-white',
+    avatarText: 'YT',
+  },
+  'twitch-live': {
+    label: 'TWITCH LIVE',
+    badgeClass: 'bg-purple-600/95 text-white',
+    avatarText: 'TW',
+  },
+  'twitch-vod': {
+    label: 'TWITCH VOD',
+    badgeClass: 'bg-purple-500/90 text-white',
+    avatarText: 'TW',
+  },
+  'twitch-clip': {
+    label: 'TWITCH CLIP',
+    badgeClass: 'bg-fuchsia-600/90 text-white',
+    avatarText: 'CL',
+  },
+  'tiktok-video': {
+    label: 'TIKTOK',
+    badgeClass: 'bg-pink-600/90 text-white',
+    avatarText: 'TT',
+  },
+  'tiktok-live': {
+    label: 'TIKTOK LIVE',
+    badgeClass: 'bg-rose-600/95 text-white',
+    avatarText: 'TT',
+  },
+  local: {
+    label: 'LOCAL',
+    badgeClass: 'bg-zinc-700 text-zinc-100',
+    avatarText: 'MP4',
+  },
+};
+
 const formatTime = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(s / 60);
@@ -100,7 +161,7 @@ const extractYouTubeId = (url: string): string | null => {
   const trimmed = url.trim();
   if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
   const patterns = [
-    /(?:youtube\.com\/watch\?v=)([a-zA-Z0-9_-]{11})/,
+    /(?:youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/,
     /(?:youtu\.be\/)([a-zA-Z0-9_-]{11})/,
     /(?:youtube\.com\/live\/)([a-zA-Z0-9_-]{11})/,
     /(?:youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
@@ -110,6 +171,135 @@ const extractYouTubeId = (url: string): string | null => {
     const match = trimmed.match(regex);
     if (match?.[1]) return match[1];
   }
+  return null;
+};
+
+// Parser universal para YouTube, Twitch (Live / VOD / Clip) y TikTok (Video / Live)
+const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | null => {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const normalizedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  // 1. YouTube (Video, Live, Shorts)
+  const ytId = extractYouTubeId(trimmed);
+  if (ytId) {
+    const isYtLive = /youtube\.com\/live\//i.test(trimmed);
+    return {
+      videoId: `yt-${ytId}`,
+      platform: 'youtube',
+      embedId: ytId,
+      title: customTitle?.trim() || (isYtLive ? `YouTube Live (${ytId})` : `YouTube VOD (${ytId})`),
+      published: today,
+      channelName: isYtLive ? 'YouTube En Vivo' : 'YouTube VOD / Scrim',
+      thumbnail: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+      url: `https://www.youtube.com/watch?v=${ytId}`,
+      isLive: isYtLive,
+      isSaved: true,
+    };
+  }
+
+  // 2. Twitch Clip
+  const twitchClipMatch =
+    normalizedUrl.match(/clips\.twitch\.tv\/([a-zA-Z0-9_-]+)/i) ||
+    normalizedUrl.match(/twitch\.tv\/[^/]+\/clip\/([a-zA-Z0-9_-]+)/i);
+  if (twitchClipMatch?.[1]) {
+    const clipSlug = twitchClipMatch[1];
+    return {
+      videoId: `tw-clip-${clipSlug}`,
+      platform: 'twitch-clip',
+      embedId: clipSlug,
+      title: customTitle?.trim() || `Twitch Clip — ${clipSlug}`,
+      published: today,
+      channelName: 'Twitch Clip',
+      thumbnail: '',
+      url: normalizedUrl,
+      isLive: false,
+      isSaved: true,
+    };
+  }
+
+  // 3. Twitch VOD
+  const twitchVodMatch = normalizedUrl.match(/twitch\.tv\/videos\/(\d+)/i);
+  if (twitchVodMatch?.[1]) {
+    const vodId = twitchVodMatch[1];
+    return {
+      videoId: `tw-vod-${vodId}`,
+      platform: 'twitch-vod',
+      embedId: vodId,
+      title: customTitle?.trim() || `Twitch VOD #${vodId}`,
+      published: today,
+      channelName: 'Twitch VOD',
+      thumbnail: '',
+      url: `https://www.twitch.tv/videos/${vodId}`,
+      isLive: false,
+      isSaved: true,
+    };
+  }
+
+  // 4. Twitch Canal En Vivo
+  const twitchLiveMatch = normalizedUrl.match(
+    /(?:www\.|m\.)?twitch\.tv\/([a-zA-Z0-9_]{3,25})(?:\/|\?|$)/i
+  );
+  if (
+    twitchLiveMatch?.[1] &&
+    !['videos', 'directory', 'downloads', 'jobs', 'turbo', 'p'].includes(
+      twitchLiveMatch[1].toLowerCase()
+    )
+  ) {
+    const channel = twitchLiveMatch[1].toLowerCase();
+    return {
+      videoId: `tw-live-${channel}`,
+      platform: 'twitch-live',
+      embedId: channel,
+      title: customTitle?.trim() || `Twitch Live — ${channel}`,
+      published: today,
+      channelName: `twitch.tv/${channel}`,
+      thumbnail: '',
+      url: `https://www.twitch.tv/${channel}`,
+      isLive: true,
+      isSaved: true,
+    };
+  }
+
+  // 5. TikTok Video
+  const tiktokVideoMatch = normalizedUrl.match(/tiktok\.com\/@([^/]+)\/video\/(\d+)/i);
+  if (tiktokVideoMatch?.[2]) {
+    const user = tiktokVideoMatch[1];
+    const videoId = tiktokVideoMatch[2];
+    return {
+      videoId: `tt-vid-${videoId}`,
+      platform: 'tiktok-video',
+      embedId: videoId,
+      title: customTitle?.trim() || `TikTok de @${user}`,
+      published: today,
+      channelName: `@${user}`,
+      thumbnail: '',
+      url: normalizedUrl,
+      isLive: false,
+      isSaved: true,
+    };
+  }
+
+  // 6. TikTok Live (o perfil con /live)
+  const tiktokLiveMatch = normalizedUrl.match(/tiktok\.com\/@([^/?#]+)(?:\/live)?/i);
+  if (tiktokLiveMatch?.[1]) {
+    const user = tiktokLiveMatch[1];
+    return {
+      videoId: `tt-live-${user.toLowerCase()}`,
+      platform: 'tiktok-live',
+      embedId: user,
+      title: customTitle?.trim() || `TikTok Live — @${user}`,
+      published: today,
+      channelName: `@${user} · TikTok Live`,
+      thumbnail: '',
+      url: `https://www.tiktok.com/@${user}/live`,
+      isLive: true,
+      isSaved: true,
+    };
+  }
+
   return null;
 };
 
@@ -131,20 +321,27 @@ const getVideoBadge = (title: string): { text: string; style: string } | null =>
 };
 
 export default function VodRoom() {
-  // Catálogo del canal competitivo asiático
-  const [videos, setVideos] = useState<ChannelVideo[]>([]);
-  const [channelName, setChannelName] = useState('Wild Rift Outplay - WRE VODs & Highlights');
+  // Catálogo del canal competitivo asiático + Catálogo guardado en Supabase
+  const [asianVideos, setAsianVideos] = useState<ChannelVideo[]>([]);
+  const [savedStreams, setSavedStreams] = useState<ChannelVideo[]>([]);
+  const [channelName, setChannelName] = useState('Plataforma Live, VODs & Scrims');
   const [loadingFeed, setLoadingFeed] = useState(true);
+  const [loadingSaved, setLoadingSaved] = useState(true);
   const [feedSearch, setFeedSearch] = useState('');
+  const [catalogTab, setCatalogTab] = useState<'all' | 'saved' | 'asian'>('all');
   const [showCatalog, setShowCatalog] = useState(true);
 
-  // Carga rápida de scrim propia (YouTube URL o MP4 local)
+  // Formulario para agregar Twitch / TikTok / YouTube y guardarlo en Supabase
   const [customUrl, setCustomUrl] = useState('');
+  const [customTitle, setCustomTitle] = useState('');
+  const [savingStream, setSavingStream] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Video activo + Modo Cine
+  // Video activo + Modo Cine + Panel derecho (Marcadores o Chat de Twitch)
   const [activeVideo, setActiveVideo] = useState<ChannelVideo | null>(null);
   const [cinemaMode, setCinemaMode] = useState(false);
+  const [rightTab, setRightTab] = useState<'notes' | 'chat'>('notes');
 
   // Estado del reproductor
   const [isPlaying, setIsPlaying] = useState(false);
@@ -174,15 +371,54 @@ export default function VodRoom() {
   const stageWrapperRef = useRef<HTMLDivElement | null>(null);
   const [overlaySize, setOverlaySize] = useState({ width: 800, height: 450 });
 
-  // Cargar catálogo asiático desde backend
+  const parentHost =
+    typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+
+  // Cargar catálogo guardado (Twitch, TikTok, YouTube) desde Supabase
+  const fetchSavedStreams = async () => {
+    setLoadingSaved(true);
+    try {
+      const allRecords = await api.vods.getAll();
+      const parsed: ChannelVideo[] = [];
+      for (const row of Array.isArray(allRecords) ? allRecords : []) {
+        if (row.videoId === CATALOG_STORAGE_KEY && row.text) {
+          try {
+            const data = JSON.parse(row.text);
+            parsed.push({
+              ...data,
+              dbId: String(row.id),
+              isSaved: true,
+            });
+          } catch {}
+        }
+      }
+      // Más recientes primero
+      setSavedStreams(parsed.reverse());
+    } catch (err) {
+      console.error('Error cargando streams guardados:', err);
+    } finally {
+      setLoadingSaved(false);
+    }
+  };
+
+  // Cargar catálogo asiático desde backend (usando proxy de Vercel en prod)
   const fetchAsianFeed = async (forceRefresh = false) => {
     setLoadingFeed(true);
     try {
       const res = await fetch(
-        `${API_URL}/api/vod/asian-feed${forceRefresh ? '?refresh=true' : ''}`
+        `${FETCH_BASE_URL}/api/vod/asian-feed${forceRefresh ? '?refresh=true' : ''}`
       );
+      if (!res.ok) throw new Error('No se pudo cargar el feed asiático');
       const data = await res.json();
-      if (Array.isArray(data.videos)) setVideos(data.videos);
+      if (Array.isArray(data.videos)) {
+        const mapped: ChannelVideo[] = data.videos.map((v: any) => ({
+          ...v,
+          platform: 'youtube',
+          embedId: v.videoId,
+          isSaved: false,
+        }));
+        setAsianVideos(mapped);
+      }
       if (data.channelName) setChannelName(data.channelName);
     } catch (err) {
       console.error('Error cargando catálogo asiático:', err);
@@ -192,6 +428,7 @@ export default function VodRoom() {
   };
 
   useEffect(() => {
+    fetchSavedStreams();
     fetchAsianFeed();
   }, []);
 
@@ -200,6 +437,10 @@ export default function VodRoom() {
     if (!activeVideo) {
       setNotes([]);
       return;
+    }
+
+    if (activeVideo.platform !== 'twitch-live') {
+      setRightTab('notes');
     }
 
     let active = true;
@@ -211,7 +452,11 @@ export default function VodRoom() {
         if (!active) return;
         const filtered = (Array.isArray(allNotes) ? allNotes : [])
           .map(normalizeNote)
-          .filter((n) => n.videoId === activeVideo.videoId)
+          .filter(
+            (n) =>
+              n.videoId === activeVideo.videoId &&
+              n.videoId !== CATALOG_STORAGE_KEY
+          )
           .sort((a, b) => a.time - b.time);
         setNotes(filtered);
       } catch (err: any) {
@@ -243,9 +488,17 @@ export default function VodRoom() {
 
   // Inicializar YouTube aislado del DOM de React
   useEffect(() => {
-    if (!activeVideo || activeVideo.isLocal || showCatalog || !ytMountRef.current) return;
+    if (
+      !activeVideo ||
+      activeVideo.platform !== 'youtube' ||
+      showCatalog ||
+      !ytMountRef.current
+    ) {
+      return;
+    }
 
     const mountNode = ytMountRef.current;
+    const ytId = activeVideo.embedId || activeVideo.videoId.replace(/^yt-/, '');
 
     const initPlayer = () => {
       if (ytPlayerRef.current?.destroy) {
@@ -262,7 +515,7 @@ export default function VodRoom() {
       mountNode.appendChild(playerDiv);
 
       ytPlayerRef.current = new (window as any).YT.Player(playerDiv, {
-        videoId: activeVideo.videoId,
+        videoId: ytId,
         width: '100%',
         height: '100%',
         playerVars: {
@@ -309,23 +562,31 @@ export default function VodRoom() {
       }
       if (mountNode) mountNode.innerHTML = '';
     };
-  }, [activeVideo?.videoId, activeVideo?.isLocal, showCatalog]);
+  }, [activeVideo?.videoId, activeVideo?.platform, showCatalog]);
 
-  // Reloj del reproductor
+  // Reloj del reproductor (YouTube, Local o cronómetro de sesión para Twitch/TikTok)
   useEffect(() => {
+    if (!activeVideo || showCatalog) return;
+
     const timer = setInterval(() => {
-      if (activeVideo && !activeVideo.isLocal && ytPlayerRef.current?.getCurrentTime) {
+      if (activeVideo.platform === 'youtube' && ytPlayerRef.current?.getCurrentTime) {
         const t = ytPlayerRef.current.getCurrentTime();
         if (typeof t === 'number' && !Number.isNaN(t)) setCurrentTime(t);
         const d = ytPlayerRef.current.getDuration?.();
         if (typeof d === 'number' && d > 0) setDuration(d);
-      } else if (activeVideo?.isLocal && localVideoRef.current) {
+      } else if (activeVideo.platform === 'local' && localVideoRef.current) {
         setCurrentTime(localVideoRef.current.currentTime || 0);
         setDuration(localVideoRef.current.duration || 0);
+      } else if (
+        activeVideo.platform.startsWith('twitch') ||
+        activeVideo.platform.startsWith('tiktok')
+      ) {
+        setCurrentTime((prev) => prev + 0.35);
       }
     }, 350);
+
     return () => clearInterval(timer);
-  }, [activeVideo]);
+  }, [activeVideo, showCatalog]);
 
   // Sincronización Socket.io
   useEffect(() => {
@@ -353,6 +614,8 @@ export default function VodRoom() {
       } else if (payload.type === 'draw') {
         setLines(payload.lines);
         setArrows(payload.arrows);
+      } else if (payload.type === 'catalog_refresh') {
+        fetchSavedStreams();
       }
     });
 
@@ -400,26 +663,82 @@ export default function VodRoom() {
     setLines([]);
     setArrows([]);
     setCurrentTime(0);
+    setDuration(0);
     setIsPlaying(false);
     if (!video.isLocal) {
       emitVod({ type: 'select_video', video });
     }
   };
 
-  const handleLoadCustomYouTube = (e: React.FormEvent) => {
+  // Agregar y guardar stream/VOD (YouTube, Twitch, TikTok) en Supabase
+  const handleAddMediaUrl = async (e: React.FormEvent) => {
     e.preventDefault();
-    const id = extractYouTubeId(customUrl);
-    if (!id) return;
-    const customVid: ChannelVideo = {
-      videoId: id,
-      title: `VOD Personalizado (${id})`,
-      published: new Date().toISOString().slice(0, 10),
-      channelName: 'Scrim / Enlace Externo',
-      thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-      url: `https://www.youtube.com/watch?v=${id}`,
-    };
-    setCustomUrl('');
-    handleSelectVideo(customVid);
+    setUrlError(null);
+
+    const parsed = parseMediaUrl(customUrl, customTitle);
+    if (!parsed) {
+      setUrlError(
+        'Enlace no reconocido. Usa un link de Twitch (canal, VOD o clip), TikTok (video o @usuario/live) o YouTube.'
+      );
+      return;
+    }
+
+    setSavingStream(true);
+    try {
+      // Evitar duplicados exactos en el catálogo guardado
+      const existing = savedStreams.find((s) => s.videoId === parsed.videoId);
+      if (existing) {
+        setCustomUrl('');
+        setCustomTitle('');
+        handleSelectVideo(existing);
+        return;
+      }
+
+      const created = await api.vods.create({
+        videoId: CATALOG_STORAGE_KEY,
+        time: 0,
+        tag: parsed.platform,
+        text: JSON.stringify(parsed),
+      });
+
+      const savedItem: ChannelVideo = {
+        ...parsed,
+        dbId: String(created.id),
+        isSaved: true,
+      };
+
+      setSavedStreams((prev) => [savedItem, ...prev]);
+      emitVod({ type: 'catalog_refresh' });
+      setCustomUrl('');
+      setCustomTitle('');
+      handleSelectVideo(savedItem);
+    } catch (err: any) {
+      setUrlError(err?.message || 'No se pudo guardar el stream en Supabase.');
+    } finally {
+      setSavingStream(false);
+    }
+  };
+
+  const handleDeleteSavedStream = async (
+    e: React.MouseEvent,
+    video: ChannelVideo
+  ) => {
+    e.stopPropagation();
+    if (!video.dbId) return;
+
+    const previous = savedStreams;
+    setSavedStreams((prev) => prev.filter((item) => item.dbId !== video.dbId));
+    if (activeVideo?.dbId === video.dbId) {
+      setActiveVideo(null);
+    }
+
+    try {
+      await api.vods.delete(video.dbId);
+      emitVod({ type: 'catalog_refresh' });
+    } catch (err) {
+      console.error('Error eliminando stream:', err);
+      setSavedStreams(previous);
+    }
   };
 
   const handleLoadLocalFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -428,6 +747,7 @@ export default function VodRoom() {
     const objectUrl = URL.createObjectURL(file);
     const localVid: ChannelVideo = {
       videoId: `local-${file.name}`,
+      platform: 'local',
       title: file.name,
       published: new Date().toISOString().slice(0, 10),
       channelName: 'Grabación Local (.mp4)',
@@ -463,6 +783,8 @@ export default function VodRoom() {
   // Atajos de teclado globales cuando se está viendo un VOD
   useEffect(() => {
     if (showCatalog || !activeVideo) return;
+    const hasNativeControls =
+      activeVideo.platform === 'youtube' || activeVideo.platform === 'local';
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -475,6 +797,14 @@ export default function VodRoom() {
         return;
       }
 
+      if (e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        setCinemaMode((prev) => !prev);
+        return;
+      }
+
+      if (!hasNativeControls) return;
+
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlaySync();
@@ -484,9 +814,6 @@ export default function VodRoom() {
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
         jumpSeconds(5);
-      } else if (e.key.toLowerCase() === 'c') {
-        e.preventDefault();
-        setCinemaMode((prev) => !prev);
       }
     };
 
@@ -539,13 +866,15 @@ export default function VodRoom() {
   };
 
   const jumpToNote = (time: number) => {
-    seekLocal(time);
-    emitVod({ type: 'seek', time });
+    if (activeVideo?.platform === 'youtube' || activeVideo?.platform === 'local') {
+      seekLocal(time);
+      emitVod({ type: 'seek', time });
+    }
   };
 
   const copyNotesToDiscord = async () => {
     if (!activeVideo || notes.length === 0) return;
-    const header = `🎬 **VOD REVIEW — ${activeVideo.title}**`;
+    const header = `🎬 **VOD / STREAM REVIEW — ${activeVideo.title}**`;
     const body = notes.map(
       (n) => `• \`${formatTime(n.time)}\` **[${n.tag}]** ${n.text}`
     );
@@ -609,26 +938,40 @@ export default function VodRoom() {
     emitVod({ type: 'draw', lines: [], arrows: [] });
   };
 
-  const filteredVideos = videos.filter((v) =>
-    v.title.toLowerCase().includes(feedSearch.toLowerCase())
+  // Combinar catálogo según pestaña activa
+  const combinedVideos =
+    catalogTab === 'saved'
+      ? savedStreams
+      : catalogTab === 'asian'
+      ? asianVideos
+      : [...savedStreams, ...asianVideos];
+
+  const filteredVideos = combinedVideos.filter(
+    (v) =>
+      v.title.toLowerCase().includes(feedSearch.toLowerCase()) ||
+      v.channelName.toLowerCase().includes(feedSearch.toLowerCase()) ||
+      v.platform.toLowerCase().includes(feedSearch.toLowerCase())
   );
+
+  const isNativeControllable =
+    activeVideo?.platform === 'youtube' || activeVideo?.platform === 'local';
 
   return (
     <div translate="no" className="notranslate flex h-full flex-col gap-3 overflow-hidden">
       {/* Barra Superior */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
             <Tv className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-bold text-zinc-100">
-              Sala VOD Pro — {channelName}
+              Sala VOD & Streams Pro — {channelName}
             </h2>
             <p className="truncate text-[11px] text-zinc-400">
               {activeVideo && !showCatalog
                 ? activeVideo.title
-                : `${videos.length} partidas asiáticas + marcadores en Supabase`}
+                : `${savedStreams.length} streams/VODs guardados · ${asianVideos.length} partidas asiáticas`}
             </p>
           </div>
         </div>
@@ -663,72 +1006,143 @@ export default function VodRoom() {
               }`}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              <span>{showCatalog ? 'Volver al Video' : 'Ver Catálogo'}</span>
+              <span>{showCatalog ? 'Volver al Reproductor' : 'Ver Catálogo'}</span>
             </button>
           )}
 
           <button
-            onClick={() => fetchAsianFeed(true)}
-            disabled={loadingFeed}
+            onClick={() => {
+              fetchSavedStreams();
+              fetchAsianFeed(true);
+            }}
+            disabled={loadingFeed || loadingSaved}
             className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 disabled:opacity-50"
-            title="Actualizar últimos videos del canal"
+            title="Actualizar catálogo y streams guardados"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-violet-400 ${loadingFeed ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-violet-400 ${
+                loadingFeed || loadingSaved ? 'animate-spin' : ''
+              }`}
+            />
             <span>Actualizar</span>
           </button>
         </div>
       </div>
 
-      {/* VISTA 1: CATÁLOGO ESTILO YOUTUBE + CARGA DE SCRIMS PROPIAS */}
+      {/* VISTA 1: PLATAFORMA DE STREAMS EN VIVO + VODs + CATÁLOGO */}
       {showCatalog ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-4">
-          {/* Fila de Carga Rápida (Enlace libre de YouTube o MP4 local) */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-2.5">
-            <form onSubmit={handleLoadCustomYouTube} className="flex min-w-[240px] flex-1 items-center gap-2">
-              <div className="relative flex-1">
+          {/* Fila para Agregar Twitch / TikTok / YouTube y Guardar en Supabase */}
+          <div className="space-y-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-3">
+            <form
+              onSubmit={handleAddMediaUrl}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <div className="relative min-w-[260px] flex-[2]">
                 <LinkIcon className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                 <input
                   type="text"
                   value={customUrl}
-                  onChange={(e) => setCustomUrl(e.target.value)}
-                  placeholder="Pega cualquier enlace de YouTube de tu scrim..."
+                  onChange={(e) => {
+                    setCustomUrl(e.target.value);
+                    if (urlError) setUrlError(null);
+                  }}
+                  placeholder="Pega enlace de Twitch (live/VOD/clip), TikTok (video/live) o YouTube..."
                   className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
                 />
               </div>
+
+              <input
+                type="text"
+                value={customTitle}
+                onChange={(e) => setCustomTitle(e.target.value)}
+                placeholder="Título opcional (ej: Scrim vs T1 Live)"
+                className="min-w-[180px] flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
+              />
+
               <button
                 type="submit"
-                disabled={!customUrl.trim()}
-                className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40"
+                disabled={savingStream || !customUrl.trim()}
+                className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40"
               >
-                <span>Abrir Enlace</span>
+                {savingStream ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                <span>Guardar y Ver</span>
+              </button>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/*"
+                onChange={handleLoadLocalFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
+              >
+                <Upload className="h-3.5 w-3.5 text-violet-400" />
+                <span>Local (.mp4)</span>
               </button>
             </form>
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/*"
-              onChange={handleLoadLocalFile}
-              className="hidden"
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
-            >
-              <Upload className="h-3.5 w-3.5 text-violet-400" />
-              <span>Subir Video Local (.mp4)</span>
-            </button>
+            {urlError && (
+              <div className="flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-300">
+                <span>{urlError}</span>
+                <button onClick={() => setUrlError(null)} className="hover:text-white">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Buscador + Chips del Catálogo Asiático */}
+          {/* Pestañas de Plataforma + Buscador + Chips */}
           <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800/80 pb-3">
-            <div className="relative min-w-[220px] flex-1">
+            <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-1">
+              <button
+                onClick={() => setCatalogTab('all')}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  catalogTab === 'all'
+                    ? 'bg-violet-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Todos ({savedStreams.length + asianVideos.length})
+              </button>
+              <button
+                onClick={() => setCatalogTab('saved')}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  catalogTab === 'saved'
+                    ? 'bg-violet-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Bookmark className="h-3 w-3" />
+                Guardados & Live ({savedStreams.length})
+              </button>
+              <button
+                onClick={() => setCatalogTab('asian')}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  catalogTab === 'asian'
+                    ? 'bg-violet-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Pro Asia ({asianVideos.length})
+              </button>
+            </div>
+
+            <div className="relative min-w-[200px] flex-1">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
               <input
                 type="text"
                 value={feedSearch}
                 onChange={(e) => setFeedSearch(e.target.value)}
-                placeholder="Filtrar partidas asiáticas (ej: Korea, China, Game 1)..."
+                placeholder="Buscar stream, canal, Twitch, TikTok o partida..."
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pl-9 pr-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
               />
               {feedSearch && (
@@ -741,30 +1155,32 @@ export default function VodRoom() {
               )}
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {FILTER_CHIPS.map((chip) => {
-                const isActive =
-                  feedSearch.toLowerCase() === chip.query.toLowerCase();
-                return (
-                  <button
-                    key={chip.label}
-                    onClick={() => setFeedSearch(chip.query)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                      isActive
-                        ? 'bg-zinc-100 font-semibold text-zinc-950'
-                        : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
-                    }`}
-                  >
-                    <span>{chip.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {catalogTab !== 'saved' && (
+              <div className="flex flex-wrap gap-1.5">
+                {FILTER_CHIPS.map((chip) => {
+                  const isActive =
+                    feedSearch.toLowerCase() === chip.query.toLowerCase();
+                  return (
+                    <button
+                      key={chip.label}
+                      onClick={() => setFeedSearch(chip.query)}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                        isActive
+                          ? 'bg-zinc-100 font-semibold text-zinc-950'
+                          : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                      }`}
+                    >
+                      <span>{chip.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Grid de Videos */}
+          {/* Grid de Streams y Videos */}
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            {loadingFeed ? (
+            {loadingFeed && loadingSaved ? (
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <div key={n} className="animate-pulse space-y-2.5">
@@ -775,43 +1191,99 @@ export default function VodRoom() {
                 ))}
               </div>
             ) : filteredVideos.length === 0 ? (
-              <div className="flex h-48 items-center justify-center text-xs text-zinc-500">
-                No se encontraron partidas para "{feedSearch}".
+              <div className="flex h-48 flex-col items-center justify-center gap-2 text-center text-xs text-zinc-500">
+                <Radio className="h-6 w-6 text-zinc-600" />
+                <p>
+                  {feedSearch
+                    ? `No se encontraron resultados para "${feedSearch}".`
+                    : 'Aún no hay streams guardados. Pega un link de Twitch, TikTok o YouTube arriba para guardarlo.'}
+                </p>
               </div>
             ) : (
-              <div className="grid content-start grid-cols-1 gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-1 content-start gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {filteredVideos.map((vid) => {
                   const isCurrent = activeVideo?.videoId === vid.videoId;
-                  const badge = getVideoBadge(vid.title);
+                  const meta = PLATFORM_META[vid.platform] || PLATFORM_META.youtube;
+                  const badge =
+                    vid.platform === 'youtube' && !vid.isSaved
+                      ? getVideoBadge(vid.title)
+                      : null;
+
+                  const bgGradient =
+                    vid.platform.startsWith('twitch')
+                      ? 'from-purple-950 via-zinc-900 to-indigo-950'
+                      : vid.platform.startsWith('tiktok')
+                      ? 'from-rose-950 via-zinc-900 to-cyan-950'
+                      : 'from-zinc-900 to-zinc-950';
 
                   return (
-                    <button
-                      key={vid.videoId}
+                    <div
+                      key={vid.dbId || vid.videoId}
                       onClick={() => handleSelectVideo(vid)}
-                      className="group flex flex-col text-left transition focus:outline-none"
+                      className="group flex cursor-pointer flex-col text-left transition"
                     >
                       <div
                         style={{ aspectRatio: '16 / 9' }}
-                        className={`relative w-full shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 transition ${
+                        className={`relative w-full shrink-0 overflow-hidden rounded-xl bg-gradient-to-br ${bgGradient} ring-1 transition ${
                           isCurrent
                             ? 'ring-2 ring-violet-500'
                             : 'ring-zinc-800 group-hover:ring-violet-500/60'
                         }`}
                       >
-                        <img
-                          src={`https://i.ytimg.com/vi/${vid.videoId}/hqdefault.jpg`}
-                          alt={vid.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                        />
+                        {vid.thumbnail ? (
+                          <img
+                            src={vid.thumbnail}
+                            alt={vid.title}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-4 text-center">
+                            <span
+                              className={`rounded-lg px-2.5 py-1 text-xs font-extrabold tracking-wider ${meta.badgeClass}`}
+                            >
+                              {meta.label}
+                            </span>
+                            <span className="max-w-full truncate text-xs font-medium text-zinc-300">
+                              {vid.channelName}
+                            </span>
+                          </div>
+                        )}
+
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 to-transparent" />
 
-                        {badge && (
-                          <span
-                            className={`absolute left-2 top-2 rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide shadow ${badge.style}`}
+                        {/* Badges izquierda: EN VIVO o Plataforma */}
+                        <div className="absolute left-2 top-2 flex items-center gap-1.5">
+                          {vid.isLive && (
+                            <span className="flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white shadow">
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                              EN VIVO
+                            </span>
+                          )}
+                          {badge ? (
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide shadow ${badge.style}`}
+                            >
+                              {badge.text}
+                            </span>
+                          ) : (
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide shadow ${meta.badgeClass}`}
+                            >
+                              {meta.label}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Botón eliminar si es stream guardado en Supabase */}
+                        {vid.isSaved && vid.dbId && (
+                          <button
+                            onClick={(e) => handleDeleteSavedStream(e, vid)}
+                            title="Eliminar del catálogo guardado"
+                            className="absolute right-2 top-2 z-10 rounded-lg bg-black/75 p-1.5 text-zinc-300 opacity-0 transition hover:bg-red-600 hover:text-white group-hover:opacity-100"
                           >
-                            {badge.text}
-                          </span>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         )}
 
                         {vid.published && (
@@ -830,7 +1302,7 @@ export default function VodRoom() {
 
                       <div className="mt-2.5 flex items-start gap-2.5 px-0.5">
                         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-violet-400 ring-1 ring-zinc-800">
-                          WRE
+                          {vid.isSaved ? meta.avatarText : 'WRE'}
                         </div>
                         <div className="min-w-0 flex-1">
                           <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-zinc-100 transition group-hover:text-violet-300">
@@ -841,7 +1313,7 @@ export default function VodRoom() {
                           </p>
                         </div>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -849,10 +1321,10 @@ export default function VodRoom() {
           </div>
         </div>
       ) : (
-        /* VISTA 2: REPRODUCTOR SINCRONIZADO + TELESTRATOR + MARCADORES */
+        /* VISTA 2: REPRODUCTOR MULTIPLATAFORMA + TELESTRATOR + MARCADORES/CHAT */
         <div
           className={`grid min-h-0 flex-1 gap-3 overflow-hidden ${
-            cinemaMode ? 'grid-cols-1' : 'grid-cols-[1fr_310px]'
+            cinemaMode ? 'grid-cols-1' : 'grid-cols-[1fr_320px]'
           }`}
         >
           <div className="flex min-h-0 flex-col gap-2.5">
@@ -860,14 +1332,16 @@ export default function VodRoom() {
               ref={stageWrapperRef}
               className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-black"
             >
-              {/* Contenedor YouTube aislado */}
+              {/* 1. Contenedor YouTube aislado */}
               <div
                 ref={ytMountRef}
-                className={`h-full w-full ${activeVideo && !activeVideo.isLocal ? 'block' : 'hidden'}`}
+                className={`h-full w-full ${
+                  activeVideo?.platform === 'youtube' ? 'block' : 'hidden'
+                }`}
               />
 
-              {/* Reproductor local (.mp4) */}
-              {activeVideo?.isLocal && activeVideo.localUrl && (
+              {/* 2. Reproductor local (.mp4) */}
+              {activeVideo?.platform === 'local' && activeVideo.localUrl && (
                 <video
                   ref={localVideoRef}
                   src={activeVideo.localUrl}
@@ -878,7 +1352,81 @@ export default function VodRoom() {
                 />
               )}
 
-              {/* Capa Telestrator */}
+              {/* 3. Reproductor Twitch En Vivo */}
+              {activeVideo?.platform === 'twitch-live' && activeVideo.embedId && (
+                <iframe
+                  src={`https://player.twitch.tv/?channel=${activeVideo.embedId}&parent=${parentHost}&muted=false`}
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                  title={activeVideo.title}
+                />
+              )}
+
+              {/* 4. Reproductor Twitch VOD */}
+              {activeVideo?.platform === 'twitch-vod' && activeVideo.embedId && (
+                <iframe
+                  src={`https://player.twitch.tv/?video=${activeVideo.embedId}&parent=${parentHost}&muted=false`}
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                  title={activeVideo.title}
+                />
+              )}
+
+              {/* 5. Reproductor Twitch Clip */}
+              {activeVideo?.platform === 'twitch-clip' && activeVideo.embedId && (
+                <iframe
+                  src={`https://clips.twitch.tv/embed?clip=${activeVideo.embedId}&parent=${parentHost}`}
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                  title={activeVideo.title}
+                />
+              )}
+
+              {/* 6. Reproductor TikTok Video */}
+              {activeVideo?.platform === 'tiktok-video' && activeVideo.embedId && (
+                <iframe
+                  src={`https://www.tiktok.com/embed/v2/${activeVideo.embedId}`}
+                  allowFullScreen
+                  className="h-full w-full max-w-[420px] border-0 bg-black"
+                  title={activeVideo.title}
+                />
+              )}
+
+              {/* 7. TikTok Live (TikTok bloquea iframe en directos, se abre en ventana dedicada) */}
+              {activeVideo?.platform === 'tiktok-live' && (
+                <div className="flex max-w-md flex-col items-center gap-4 px-6 text-center">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-600/20 text-rose-400 ring-1 ring-rose-500/40">
+                    <Radio className="h-8 w-8 animate-pulse" />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                      TIKTOK LIVE GUARDADO
+                    </span>
+                    <h3 className="pt-1 text-base font-bold text-zinc-100">
+                      {activeVideo.title}
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      TikTok bloquea la inserción directa de sus transmisiones en vivo dentro de otras webs. Ábrelo en una ventana flotante mientras tomas marcadores y notas aquí.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() =>
+                      window.open(
+                        activeVideo.url,
+                        '_blank',
+                        'noopener,noreferrer,width=1000,height=720'
+                      )
+                    }
+                    className="flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition hover:bg-rose-500"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Abrir Directo de TikTok</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Capa Telestrator (dibujo encima de cualquier reproductor) */}
               {activeVideo && (
                 <div
                   className={`absolute inset-0 z-20 ${
@@ -922,60 +1470,94 @@ export default function VodRoom() {
               )}
             </div>
 
-            {/* Controles Sincronizados + Atajos */}
+            {/* Controles Sincronizados + Telestrator */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-3 py-2">
               <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => jumpSeconds(-5)}
-                  className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
-                  title="Retroceder 5s (←)"
-                >
-                  <SkipBack className="h-3.5 w-3.5" />
-                </button>
-
-                <button
-                  onClick={togglePlaySync}
-                  className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
-                  title="Pausar / Reproducir (Espacio)"
-                >
-                  <span className="flex items-center">
-                    {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                  </span>
-                  <span>{isPlaying ? 'Pausar' : 'Reproducir'}</span>
-                </button>
-
-                <button
-                  onClick={() => jumpSeconds(5)}
-                  className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
-                  title="Adelantar 5s (→)"
-                >
-                  <SkipForward className="h-3.5 w-3.5" />
-                </button>
-
-                <span className="ml-2 font-mono text-xs text-zinc-300">
-                  {formatTime(currentTime)} / {formatTime(duration)}
-                </span>
-
-                <div className="ml-2 flex gap-1">
-                  {[0.5, 1, 1.5].map((r) => (
+                {isNativeControllable ? (
+                  <>
                     <button
-                      key={r}
-                      onClick={() => handleRateChange(r)}
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                        playbackRate === r
-                          ? 'bg-violet-600/30 text-violet-300 ring-1 ring-violet-500/40'
-                          : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
-                      }`}
+                      onClick={() => jumpSeconds(-5)}
+                      className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
+                      title="Retroceder 5s (←)"
                     >
-                      <span>{r}x</span>
+                      <SkipBack className="h-3.5 w-3.5" />
                     </button>
-                  ))}
-                </div>
 
-                <span className="ml-3 hidden items-center gap-1 text-[10px] text-zinc-500 xl:flex">
-                  <Keyboard className="h-3 w-3" />
-                  Espacio: Play · ←/→: 5s · C: Cine
-                </span>
+                    <button
+                      onClick={togglePlaySync}
+                      className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
+                      title="Pausar / Reproducir (Espacio)"
+                    >
+                      <span className="flex items-center">
+                        {isPlaying ? (
+                          <Pause className="h-3.5 w-3.5" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <span>{isPlaying ? 'Pausar' : 'Reproducir'}</span>
+                    </button>
+
+                    <button
+                      onClick={() => jumpSeconds(5)}
+                      className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
+                      title="Adelantar 5s (→)"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                    </button>
+
+                    <span className="ml-2 font-mono text-xs text-zinc-300">
+                      {formatTime(currentTime)} / {formatTime(duration)}
+                    </span>
+
+                    <div className="ml-2 flex gap-1">
+                      {[0.5, 1, 1.5].map((r) => (
+                        <button
+                          key={r}
+                          onClick={() => handleRateChange(r)}
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                            playbackRate === r
+                              ? 'bg-violet-600/30 text-violet-300 ring-1 ring-violet-500/40'
+                              : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          <span>{r}x</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <span className="ml-3 hidden items-center gap-1 text-[10px] text-zinc-500 xl:flex">
+                      <Keyboard className="h-3 w-3" />
+                      Espacio: Play · ←/→: 5s · C: Cine
+                    </span>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    {activeVideo && (
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          PLATFORM_META[activeVideo.platform].badgeClass
+                        }`}
+                      >
+                        {PLATFORM_META[activeVideo.platform].label}
+                      </span>
+                    )}
+                    <span className="font-mono text-xs text-zinc-300">
+                      Sesión: {formatTime(currentTime)}
+                    </span>
+                    {activeVideo?.url && (
+                      <a
+                        href={activeVideo.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
+                      >
+                        <ExternalLink className="h-3 w-3 text-violet-400" />
+                        <span>Abrir original</span>
+                      </a>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -1028,132 +1610,174 @@ export default function VodRoom() {
             </div>
           </div>
 
-          {/* Columna Derecha: Marcadores (oculta en Modo Cine) */}
+          {/* Columna Derecha: Marcadores y Chat en vivo de Twitch (oculta en Modo Cine) */}
           {!cinemaMode && (
             <div className="flex min-h-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3.5">
-              <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2">
-                <div className="flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-violet-400" />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
-                    Marcadores ({notes.length})
-                  </h3>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] text-violet-400">
-                    {formatTime(currentTime)}
-                  </span>
+              {/* Switcher si es Twitch Live */}
+              {activeVideo?.platform === 'twitch-live' && (
+                <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
                   <button
-                    onClick={copyNotesToDiscord}
-                    disabled={notes.length === 0}
-                    className="flex items-center gap-1 rounded-md bg-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
-                    title="Copiar marcadores formateados para Discord"
+                    onClick={() => setRightTab('notes')}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                      rightTab === 'notes'
+                        ? 'bg-violet-600 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
                   >
-                    {copiedNotes ? (
-                      <Check className="h-3 w-3 text-emerald-400" />
-                    ) : (
-                      <Copy className="h-3 w-3 text-violet-400" />
-                    )}
-                    <span>{copiedNotes ? 'Copiado' : 'Discord'}</span>
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>Marcadores ({notes.length})</span>
                   </button>
-                </div>
-              </div>
-
-              {notesError && (
-                <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
-                  <span className="truncate">{notesError}</span>
                   <button
-                    onClick={() => setNotesError(null)}
-                    className="ml-1 shrink-0 hover:text-white"
+                    onClick={() => setRightTab('chat')}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                      rightTab === 'chat'
+                        ? 'bg-purple-600 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
                   >
-                    <X className="h-3 w-3" />
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    <span>Chat Twitch</span>
                   </button>
                 </div>
               )}
 
-              <form onSubmit={addNote} className="mb-3 space-y-2">
-                <div className="grid grid-cols-4 gap-1">
-                  {(['Macro', 'Teamfight', 'Error', 'Buena'] as NoteTag[]).map((tag) => (
-                    <button
-                      type="button"
-                      key={tag}
-                      onClick={() => setNoteTag(tag)}
-                      className={`rounded-md border py-1 text-[10px] font-semibold transition ${
-                        noteTag === tag
-                          ? TAG_STYLES[tag]
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300'
-                      }`}
-                    >
-                      <span>{tag}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                    placeholder="Ej: Setup de Dragón de China..."
-                    className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingNote || !noteText.trim()}
-                    className="flex items-center justify-center rounded-lg bg-violet-600 px-2.5 text-white hover:bg-violet-500 disabled:opacity-50"
-                  >
-                    {savingNote ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Plus className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </form>
-
-              <div className="flex-1 space-y-2 overflow-y-auto pr-1">
-                {loadingNotes ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-xs text-zinc-500">
-                    <Loader2 className="h-4 w-4 animate-spin text-violet-400" />
-                    <span>Cargando marcadores...</span>
-                  </div>
-                ) : notes.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-zinc-500">
-                    Marca jugadas clave de la partida para saltar directo a ese segundo y exportarlas a Discord.
-                  </p>
-                ) : (
-                  notes.map((note) => (
-                    <div
-                      key={note.id}
-                      onClick={() => jumpToNote(note.time)}
-                      className="group cursor-pointer rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 transition hover:border-violet-500/40 hover:bg-zinc-900"
-                    >
-                      <div className="mb-1 flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-violet-600/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-violet-300">
-                            {formatTime(note.time)}
-                          </span>
-                          <span
-                            className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${TAG_STYLES[note.tag]}`}
-                          >
-                            {note.tag}
-                          </span>
-                        </div>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteNote(note.id);
-                          }}
-                          className="text-zinc-600 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <p className="text-xs text-zinc-200">{note.text}</p>
+              {rightTab === 'chat' &&
+              activeVideo?.platform === 'twitch-live' &&
+              activeVideo.embedId ? (
+                <iframe
+                  src={`https://www.twitch.tv/embed/${activeVideo.embedId}/chat?parent=${parentHost}&darkpopout`}
+                  className="min-h-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950"
+                  title="Chat de Twitch"
+                />
+              ) : (
+                <>
+                  <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2">
+                    <div className="flex items-center gap-1.5">
+                      <Clock className="h-4 w-4 text-violet-400" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                        Marcadores ({notes.length})
+                      </h3>
                     </div>
-                  ))
-                )}
-              </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] text-violet-400">
+                        {formatTime(currentTime)}
+                      </span>
+                      <button
+                        onClick={copyNotesToDiscord}
+                        disabled={notes.length === 0}
+                        className="flex items-center gap-1 rounded-md bg-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+                        title="Copiar marcadores formateados para Discord"
+                      >
+                        {copiedNotes ? (
+                          <Check className="h-3 w-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3 w-3 text-violet-400" />
+                        )}
+                        <span>{copiedNotes ? 'Copiado' : 'Discord'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {notesError && (
+                    <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+                      <span className="truncate">{notesError}</span>
+                      <button
+                        onClick={() => setNotesError(null)}
+                        className="ml-1 shrink-0 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+
+                  <form onSubmit={addNote} className="mb-3 space-y-2">
+                    <div className="grid grid-cols-4 gap-1">
+                      {(['Macro', 'Teamfight', 'Error', 'Buena'] as NoteTag[]).map(
+                        (tag) => (
+                          <button
+                            type="button"
+                            key={tag}
+                            onClick={() => setNoteTag(tag)}
+                            className={`rounded-md border py-1 text-[10px] font-semibold transition ${
+                              noteTag === tag
+                                ? TAG_STYLES[tag]
+                                : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            <span>{tag}</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={noteText}
+                        onChange={(e) => setNoteText(e.target.value)}
+                        placeholder="Ej: Setup de Dragón / Rotación..."
+                        className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingNote || !noteText.trim()}
+                        className="flex items-center justify-center rounded-lg bg-violet-600 px-2.5 text-white hover:bg-violet-500 disabled:opacity-50"
+                      >
+                        {savingNote ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Plus className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+                    {loadingNotes ? (
+                      <div className="flex items-center justify-center gap-2 py-8 text-xs text-zinc-500">
+                        <Loader2 className="h-4 w-4 animate-spin text-violet-400" />
+                        <span>Cargando marcadores...</span>
+                      </div>
+                    ) : notes.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-zinc-500">
+                        Marca jugadas clave del stream o VOD para guardarlas en Supabase y exportarlas a Discord.
+                      </p>
+                    ) : (
+                      notes.map((note) => (
+                        <div
+                          key={note.id}
+                          onClick={() => jumpToNote(note.time)}
+                          className="group cursor-pointer rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 transition hover:border-violet-500/40 hover:bg-zinc-900"
+                        >
+                          <div className="mb-1 flex items-center justify-between">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-violet-600/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-violet-300">
+                                {formatTime(note.time)}
+                              </span>
+                              <span
+                                className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${TAG_STYLES[note.tag]}`}
+                              >
+                                {note.tag}
+                              </span>
+                            </div>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteNote(note.id);
+                              }}
+                              className="text-zinc-600 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <p className="text-xs text-zinc-200">{note.text}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
