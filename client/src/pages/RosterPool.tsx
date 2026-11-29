@@ -17,6 +17,7 @@ import {
   Trophy,
   Loader2,
   Sparkles,
+  Briefcase,
 } from 'lucide-react';
 import {
   WR_CHAMPIONS,
@@ -26,7 +27,8 @@ import {
 import { api } from '../services/api';
 
 type PoolTier = 'S-Tier' | 'Comfort' | 'Situacional' | 'Práctica';
-type PlayerStatus = 'Titular' | 'Suplente';
+type PlayerStatus = 'Titular' | 'Suplente' | 'Manager';
+type RoleFilterType = 'ALL' | LaneType | 'MANAGER';
 
 interface PoolEntry {
   championId: string;
@@ -64,6 +66,12 @@ const ROLE_BADGE: Record<LaneType, string> = {
   MID: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
   ADC: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
   SUP: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+};
+
+const STATUS_ORDER: Record<PlayerStatus, number> = {
+  Titular: 0,
+  Suplente: 1,
+  Manager: 2,
 };
 
 const INITIAL_ROSTER_TEMPLATE: Omit<Player, 'id'>[] = [
@@ -149,15 +157,24 @@ const normalizeText = (str: string) =>
 const getChampName = (id: string) =>
   WR_CHAMPIONS.find((c) => c.id === id)?.name || id;
 
-const normalizePlayer = (raw: any): Player => ({
-  id: String(raw.id),
-  ign: raw.ign || '',
-  role: (ROLES.includes(raw.role) ? raw.role : 'TOP') as LaneType,
-  status: raw.status === 'Suplente' ? 'Suplente' : 'Titular',
-  rank: raw.rank || 'Sovereign',
-  notes: raw.notes || '',
-  pool: Array.isArray(raw.pool) ? raw.pool : [],
-});
+const normalizePlayer = (raw: any): Player => {
+  const status: PlayerStatus =
+    raw.status === 'Manager'
+      ? 'Manager'
+      : raw.status === 'Suplente'
+      ? 'Suplente'
+      : 'Titular';
+
+  return {
+    id: String(raw.id),
+    ign: raw.ign || '',
+    role: (ROLES.includes(raw.role) ? raw.role : 'TOP') as LaneType,
+    status,
+    rank: raw.rank || (status === 'Manager' ? 'Staff' : 'Sovereign'),
+    notes: raw.notes || '',
+    pool: Array.isArray(raw.pool) ? raw.pool : [],
+  };
+};
 
 export default function RosterPool() {
   const [players, setPlayers] = useState<Player[]>([]);
@@ -167,10 +184,9 @@ export default function RosterPool() {
   const [error, setError] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<'cards' | 'matrix'>('cards');
-  const [roleFilter, setRoleFilter] = useState<'ALL' | LaneType>('ALL');
+  const [roleFilter, setRoleFilter] = useState<RoleFilterType>('ALL');
   const [copied, setCopied] = useState(false);
 
-  // Modal unificado Crear / Editar Jugador
   const [playerModalOpen, setPlayerModalOpen] = useState(false);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [formIgn, setFormIgn] = useState('');
@@ -179,13 +195,11 @@ export default function RosterPool() {
   const [formRank, setFormRank] = useState('Sovereign');
   const [formNotes, setFormNotes] = useState('');
 
-  // Modal agregar/editar campeones del pool
   const [editingPoolPlayerId, setEditingPoolPlayerId] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<PoolTier>('S-Tier');
   const [champSearch, setChampSearch] = useState('');
   const [champLaneFilter, setChampLaneFilter] = useState<'ALL' | LaneType>('ALL');
 
-  // Carga inicial desde Supabase vía API
   useEffect(() => {
     let active = true;
     const loadData = async () => {
@@ -212,7 +226,6 @@ export default function RosterPool() {
     };
   }, []);
 
-  // Cruce automático con el historial real de Scrims en Supabase
   const scrimChampStats = useMemo(() => {
     const map = new Map<string, { games: number; wins: number; wr: number }>();
     scrims.forEach((m) => {
@@ -228,10 +241,10 @@ export default function RosterPool() {
     return map;
   }, [scrims]);
 
-  // Métricas globales del Roster
   const rosterMetrics = useMemo(() => {
     const starters = players.filter((p) => p.status === 'Titular');
     const subs = players.filter((p) => p.status === 'Suplente');
+    const managers = players.filter((p) => p.status === 'Manager');
     const totalPool = players.reduce((acc, p) => acc + p.pool.length, 0);
     const readyStarters = starters.filter(
       (p) =>
@@ -243,6 +256,7 @@ export default function RosterPool() {
     return {
       startersCount: starters.length,
       subsCount: subs.length,
+      managersCount: managers.length,
       totalPool,
       fearlessPct,
     };
@@ -266,12 +280,12 @@ export default function RosterPool() {
     }
   };
 
-  const openCreatePlayerModal = () => {
+  const openCreatePlayerModal = (defaultStatus: PlayerStatus = 'Titular') => {
     setEditingProfileId(null);
     setFormIgn('');
     setFormRole('TOP');
-    setFormStatus('Titular');
-    setFormRank('Sovereign');
+    setFormStatus(defaultStatus);
+    setFormRank(defaultStatus === 'Manager' ? 'Staff / Gestión' : 'Sovereign');
     setFormNotes('');
     setPlayerModalOpen(true);
   };
@@ -301,8 +315,8 @@ export default function RosterPool() {
           ign,
           role: formRole,
           status: formStatus,
-          rank: formRank.trim() || 'Sovereign',
-          notes: formNotes.trim() || 'Sin notas tácticas.',
+          rank: formRank.trim() || (formStatus === 'Manager' ? 'Staff' : 'Sovereign'),
+          notes: formNotes.trim() || 'Sin notas.',
           pool: current?.pool || [],
         };
         const updated = await api.roster.update(editingProfileId, payload);
@@ -315,8 +329,8 @@ export default function RosterPool() {
           ign,
           role: formRole,
           status: formStatus,
-          rank: formRank.trim() || 'Sovereign',
-          notes: formNotes.trim() || 'Sin notas tácticas.',
+          rank: formRank.trim() || (formStatus === 'Manager' ? 'Staff' : 'Sovereign'),
+          notes: formNotes.trim() || 'Sin notas.',
           pool: [],
         };
         const created = await api.roster.create(payload);
@@ -324,7 +338,7 @@ export default function RosterPool() {
       }
       setPlayerModalOpen(false);
     } catch (err: any) {
-      setError(err?.message || 'No se pudo guardar el jugador.');
+      setError(err?.message || 'No se pudo guardar el integrante.');
     } finally {
       setSaving(false);
     }
@@ -344,7 +358,7 @@ export default function RosterPool() {
       await api.roster.delete(id);
     } catch (err: any) {
       setPlayers(previous);
-      setError(err?.message || 'No se pudo eliminar el jugador.');
+      setError(err?.message || 'No se pudo eliminar el integrante.');
     }
   };
 
@@ -364,9 +378,7 @@ export default function RosterPool() {
 
     const previous = players;
     setPlayers((prev) =>
-      prev.map((p) =>
-        p.id === target.id ? { ...p, pool: updatedPool } : p
-      )
+      prev.map((p) => (p.id === target.id ? { ...p, pool: updatedPool } : p))
     );
 
     try {
@@ -394,9 +406,7 @@ export default function RosterPool() {
     const previous = players;
 
     setPlayers((prev) =>
-      prev.map((p) =>
-        p.id === playerId ? { ...p, pool: updatedPool } : p
-      )
+      prev.map((p) => (p.id === playerId ? { ...p, pool: updatedPool } : p))
     );
 
     try {
@@ -416,10 +426,11 @@ export default function RosterPool() {
 
   const copyRosterToDiscord = async () => {
     const lines = ['🛡️ **PLANTILLA & CHAMPION POOL (FEARLESS READY)**', ''];
-    const sorted = [...players].sort(
-      (a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role)
-    );
-    sorted.forEach((p) => {
+    const activePlayers = players
+      .filter((p) => p.status !== 'Manager')
+      .sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role));
+
+    activePlayers.forEach((p) => {
       const sTier = p.pool
         .filter((c) => c.tier === 'S-Tier')
         .map((c) => getChampName(c.championId))
@@ -435,6 +446,15 @@ export default function RosterPool() {
         ''
       );
     });
+
+    const managers = players.filter((p) => p.status === 'Manager');
+    if (managers.length > 0) {
+      lines.push('📋 **STAFF / MANAGERS**');
+      managers.forEach((m) => {
+        lines.push(`• **${m.ign}** (${m.rank}) — ${m.notes || 'Gestión del equipo'}`);
+      });
+    }
+
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopied(true);
@@ -443,9 +463,13 @@ export default function RosterPool() {
   };
 
   const visiblePlayers = players
-    .filter((p) => (roleFilter === 'ALL' ? true : p.role === roleFilter))
+    .filter((p) => {
+      if (roleFilter === 'ALL') return true;
+      if (roleFilter === 'MANAGER') return p.status === 'Manager';
+      return p.role === roleFilter && p.status !== 'Manager';
+    })
     .sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'Titular' ? -1 : 1;
+      if (a.status !== b.status) return STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
       return ROLES.indexOf(a.role) - ROLES.indexOf(b.role);
     });
 
@@ -462,25 +486,37 @@ export default function RosterPool() {
   }).sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <div translate="no" className="notranslate flex h-full flex-col gap-3 overflow-hidden">
+    <div
+      translate="no"
+      className="notranslate flex flex-col gap-2.5 pb-6 sm:gap-3 lg:h-full lg:overflow-hidden lg:pb-0"
+    >
       {/* Barra Superior */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
-            <Users className="h-4 w-4" />
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 sm:px-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
+              <Users className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-xs font-bold text-zinc-100 sm:text-sm">
+                Plantilla, Staff & Pool
+              </h2>
+              <p className="text-[11px] text-zinc-400">
+                Supabase · Sincronizado con Scrims
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-bold text-zinc-100">
-              Plantilla & Champion Pool Pro
-            </h2>
-            <p className="text-[11px] text-zinc-400">
-              Conectado a Supabase · Sincronizado con Scrims
-            </p>
-          </div>
+
+          <button
+            onClick={() => openCreatePlayerModal('Titular')}
+            className="flex items-center gap-1 rounded-xl bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white lg:hidden"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Agregar</span>
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Selector de Vista: Tarjetas vs Matriz Bo5 */}
+        <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-end">
           <div className="flex rounded-xl border border-zinc-800 bg-zinc-950 p-0.5">
             <button
               onClick={() => setViewMode('cards')}
@@ -506,74 +542,74 @@ export default function RosterPool() {
             </button>
           </div>
 
-          <button
-            onClick={copyRosterToDiscord}
-            className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
-            title="Copiar plantilla y pools para Discord"
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-violet-400" />
-            )}
-            <span>{copied ? 'Copiado' : 'Discord'}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={copyRosterToDiscord}
+              className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 sm:px-3"
+              title="Copiar plantilla y pools para Discord"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-violet-400" />
+              )}
+              <span>{copied ? 'Copiado' : 'Discord'}</span>
+            </button>
 
-          <button
-            onClick={openCreatePlayerModal}
-            className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            <span>Agregar Jugador</span>
-          </button>
+            <button
+              onClick={() => openCreatePlayerModal('Titular')}
+              className="hidden items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 lg:flex"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Agregar Integrante</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Banner de Error si falla la API */}
+      {/* Banner de Error */}
       {error && (
         <div className="flex items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">
           <span>{error}</span>
-          <button
-            onClick={() => setError(null)}
-            className="rounded p-1 hover:bg-red-500/20"
-          >
+          <button onClick={() => setError(null)} className="rounded p-1 hover:bg-red-500/20">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
       {/* KPIs del Equipo */}
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-4 py-2.5">
+      <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-4">
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-4 sm:py-2.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            Titulares / Suplentes
+            Tit / Sup / Mgr
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-lg font-bold text-zinc-100">
-              {rosterMetrics.startersCount} / {rosterMetrics.subsCount}
+          <div className="mt-0.5 flex items-baseline justify-between">
+            <span className="text-base font-bold text-zinc-100 sm:text-lg">
+              {rosterMetrics.startersCount} / {rosterMetrics.subsCount} /{' '}
+              <span className="text-violet-400">{rosterMetrics.managersCount}</span>
             </span>
-            <span className="text-[11px] text-zinc-500">{players.length} en total</span>
+            <span className="text-[11px] text-zinc-500">{players.length} total</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-4 py-2.5">
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-4 sm:py-2.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            Profundidad Total
+            Profundidad
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-lg font-bold text-zinc-100">
+          <div className="mt-0.5 flex items-baseline justify-between">
+            <span className="text-base font-bold text-zinc-100 sm:text-lg">
               {rosterMetrics.totalPool} picks
             </span>
-            <span className="text-[11px] text-zinc-500">Asignados al pool</span>
+            <span className="text-[11px] text-zinc-500">En pool</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-4 py-2.5">
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-4 sm:py-2.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-            Preparación Fearless Bo5
+            Fearless Bo5
           </p>
-          <div className="mt-1 flex items-center justify-between gap-3">
-            <span className="text-lg font-bold text-zinc-100">
+          <div className="mt-0.5 flex items-center justify-between gap-2.5">
+            <span className="text-base font-bold text-zinc-100 sm:text-lg">
               {rosterMetrics.fearlessPct}%
             </span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
@@ -585,38 +621,38 @@ export default function RosterPool() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-4 py-2.5">
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-4 sm:py-2.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-            Cruce con Scrims
+            Cruce Scrims
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="flex items-center gap-1.5 text-lg font-bold text-zinc-100">
+          <div className="mt-0.5 flex items-baseline justify-between">
+            <span className="flex items-center gap-1.5 text-base font-bold text-zinc-100 sm:text-lg">
               <Trophy className="h-4 w-4 text-amber-400" />
               {scrimChampStats.size}
             </span>
-            <span className="text-[11px] text-zinc-500">Campeones con WR</span>
+            <span className="text-[11px] text-zinc-500">Con WR</span>
           </div>
         </div>
       </div>
 
       {/* ESTADO DE CARGA O TABLA VACÍA */}
       {loading ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 text-zinc-400">
+        <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 text-zinc-400">
           <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
           <p className="text-xs">Cargando plantilla desde Supabase...</p>
         </div>
       ) : players.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/40 p-6 text-center">
+        <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/40 p-6 text-center">
           <Users className="h-8 w-8 text-zinc-600" />
           <div>
             <h3 className="text-sm font-bold text-zinc-200">
               Tu plantilla en Supabase está vacía
             </h3>
             <p className="mt-1 text-xs text-zinc-400">
-              Agrega jugadores manualmente o carga los 5 titulares de ejemplo para empezar.
+              Agrega jugadores o managers manualmente, o carga los 5 titulares base.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               disabled={saving}
               onClick={seedInitialRoster}
@@ -626,207 +662,266 @@ export default function RosterPool() {
               <span>{saving ? 'Cargando...' : 'Cargar plantilla base'}</span>
             </button>
             <button
-              onClick={openCreatePlayerModal}
+              onClick={() => openCreatePlayerModal('Titular')}
               className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-500"
             >
               <UserPlus className="h-3.5 w-3.5" />
-              <span>Agregar Jugador</span>
+              <span>Agregar Integrante</span>
             </button>
           </div>
         </div>
       ) : viewMode === 'cards' ? (
         /* VISTA 1: TARJETAS DETALLADAS */
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-          <div className="flex items-center gap-1.5">
-            {(['ALL', ...ROLES] as const).map((r) => (
+        <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {(['ALL', ...ROLES, 'MANAGER'] as const).map((r) => (
               <button
                 key={r}
                 onClick={() => setRoleFilter(r)}
-                className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition ${
+                className={`flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
                   roleFilter === r
                     ? 'bg-violet-600 text-white'
                     : 'bg-zinc-900/80 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                {r === 'ALL' ? 'Todos los Roles' : r}
+                {r === 'MANAGER' && <Briefcase className="h-3 w-3" />}
+                <span>
+                  {r === 'ALL'
+                    ? 'Todos'
+                    : r === 'MANAGER'
+                    ? `Manager (${rosterMetrics.managersCount})`
+                    : r}
+                </span>
               </button>
             ))}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            <div className="grid content-start grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
-              {visiblePlayers.map((player) => {
-                const fearlessCount = player.pool.filter(
-                  (c) => c.tier === 'S-Tier' || c.tier === 'Comfort'
-                ).length;
-                const isBo5Ready = fearlessCount >= 4;
-                const progressPct = Math.min(100, Math.round((fearlessCount / 5) * 100));
-
-                return (
-                  <div
-                    key={player.id}
-                    className="group flex flex-col justify-between rounded-2xl border border-zinc-800/90 bg-zinc-900/60 p-4 transition hover:border-violet-500/40"
+          <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+            {visiblePlayers.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 py-10 text-center">
+                <p className="text-xs text-zinc-400">
+                  {roleFilter === 'MANAGER'
+                    ? 'Aún no hay ningún Manager registrado.'
+                    : 'No hay jugadores en este rol.'}
+                </p>
+                {roleFilter === 'MANAGER' && (
+                  <button
+                    onClick={() => openCreatePlayerModal('Manager')}
+                    className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
                   >
-                    <div>
-                      {/* Encabezado */}
-                      <div className="flex items-start justify-between gap-2 border-b border-zinc-800/80 pb-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`rounded border px-2 py-0.5 text-[10px] font-bold ${ROLE_BADGE[player.role]}`}
+                    <Briefcase className="h-3.5 w-3.5" />
+                    <span>Agregar Manager</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid content-start grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
+                {visiblePlayers.map((player) => {
+                  const isManager = player.status === 'Manager';
+                  const fearlessCount = player.pool.filter(
+                    (c) => c.tier === 'S-Tier' || c.tier === 'Comfort'
+                  ).length;
+                  const isBo5Ready = fearlessCount >= 4;
+                  const progressPct = Math.min(100, Math.round((fearlessCount / 5) * 100));
+
+                  return (
+                    <div
+                      key={player.id}
+                      className={`group flex flex-col justify-between rounded-2xl border p-4 transition ${
+                        isManager
+                          ? 'border-violet-500/35 bg-violet-950/20 hover:border-violet-400/60'
+                          : 'border-zinc-800/90 bg-zinc-900/60 hover:border-violet-500/40'
+                      }`}
+                    >
+                      <div>
+                        {/* Encabezado */}
+                        <div className="flex items-start justify-between gap-2 border-b border-zinc-800/80 pb-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {isManager ? (
+                                <span className="flex items-center gap-1 rounded border border-violet-500/40 bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold text-violet-200">
+                                  <Briefcase className="h-3 w-3" />
+                                  MANAGER
+                                </span>
+                              ) : (
+                                <span
+                                  className={`rounded border px-2 py-0.5 text-[10px] font-bold ${ROLE_BADGE[player.role]}`}
+                                >
+                                  {player.role}
+                                </span>
+                              )}
+                              <h3 className="truncate text-sm font-bold text-zinc-100">
+                                {player.ign}
+                              </h3>
+                              {player.status === 'Titular' && (
+                                <span title="Titular">
+                                  <Crown className="h-3.5 w-3.5 text-amber-400" />
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-[11px] text-zinc-400">
+                              {player.status} ·{' '}
+                              <span className="font-medium text-zinc-200">{player.rank}</span>
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {!isManager && (
+                              <button
+                                onClick={() => openAddChampModal(player)}
+                                className="flex items-center gap-1 rounded-lg bg-violet-600/20 px-2 py-1 text-[11px] font-semibold text-violet-300 hover:bg-violet-600/30"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>Campeón</span>
+                              </button>
+                            )}
+                            <button
+                              onClick={() => openEditPlayerModal(player)}
+                              className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+                              title="Editar"
                             >
-                              {player.role}
-                            </span>
-                            <h3 className="text-sm font-bold text-zinc-100">
-                              {player.ign}
-                            </h3>
-                            {player.status === 'Titular' && (
-                              <span title="Titular">
-                                <Crown className="h-3.5 w-3.5 text-amber-400" />
-                              </span>
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={() => deletePlayer(player.id)}
+                              className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
+                              title="Eliminar"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Contenido según si es Manager o Jugador */}
+                        {isManager ? (
+                          <div className="mt-3 space-y-2">
+                            <p className="text-xs leading-relaxed text-zinc-300">
+                              {player.notes || 'Gestión de scrims, calendario, torneos y coordinación del roster.'}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="mt-3 space-y-2.5">
+                            {TIERS.map((tier) => {
+                              const items = player.pool.filter((c) => c.tier === tier);
+                              if (items.length === 0) return null;
+                              return (
+                                <div key={tier}>
+                                  <span
+                                    className={`inline-block rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${TIER_STYLES[tier]}`}
+                                  >
+                                    {tier} ({items.length})
+                                  </span>
+                                  <div className="mt-1.5 flex flex-wrap gap-2">
+                                    {items.map((entry) => {
+                                      const scrimStat = scrimChampStats.get(entry.championId);
+                                      return (
+                                        <button
+                                          key={entry.championId}
+                                          onClick={() =>
+                                            removeChampFromPlayer(player.id, entry.championId)
+                                          }
+                                          title={`${getChampName(entry.championId)}${
+                                            scrimStat
+                                              ? ` — Scrims: ${scrimStat.wr}% WR (${scrimStat.wins}W-${
+                                                  scrimStat.games - scrimStat.wins
+                                                }L)`
+                                              : ''
+                                          } · Clic para quitar`}
+                                          className="group/champ relative h-10 w-10 overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 transition hover:border-red-500"
+                                        >
+                                          <img
+                                            src={getChampionIconUrl(entry.championId)}
+                                            alt={entry.championId}
+                                            className="h-full w-full object-cover"
+                                          />
+                                          {scrimStat && (
+                                            <span
+                                              className={`absolute inset-x-0 bottom-0 py-[1px] text-center font-mono text-[8px] font-extrabold leading-none ${
+                                                scrimStat.wr >= 50
+                                                  ? 'bg-emerald-500/90 text-zinc-950'
+                                                  : 'bg-red-500/90 text-white'
+                                              }`}
+                                            >
+                                              {scrimStat.wr}%
+                                            </span>
+                                          )}
+                                          <div className="absolute inset-0 flex items-center justify-center bg-black/75 opacity-0 transition group-hover/champ:opacity-100">
+                                            <X className="h-4 w-4 text-red-400" />
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {player.pool.length === 0 && (
+                              <p className="py-4 text-center text-xs text-zinc-500">
+                                Sin campeones asignados. Toca "+ Campeón".
+                              </p>
                             )}
                           </div>
-                          <p className="mt-1 text-[11px] text-zinc-400">
-                            {player.status} ·{' '}
-                            <span className="font-medium text-zinc-200">{player.rank}</span>
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => openAddChampModal(player)}
-                            className="flex items-center gap-1 rounded-lg bg-violet-600/20 px-2.5 py-1 text-[11px] font-semibold text-violet-300 hover:bg-violet-600/30"
-                          >
-                            <Plus className="h-3 w-3" />
-                            <span>Campeón</span>
-                          </button>
-                          <button
-                            onClick={() => openEditPlayerModal(player)}
-                            className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
-                            title="Editar jugador"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => deletePlayer(player.id)}
-                            className="rounded-lg p-1.5 text-zinc-600 opacity-0 transition hover:bg-zinc-800 hover:text-red-400 group-hover:opacity-100"
-                            title="Eliminar jugador"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Pool por Tiers + WR de Scrims */}
-                      <div className="mt-3 space-y-2.5">
-                        {TIERS.map((tier) => {
-                          const items = player.pool.filter((c) => c.tier === tier);
-                          if (items.length === 0) return null;
-                          return (
-                            <div key={tier}>
-                              <span
-                                className={`inline-block rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${TIER_STYLES[tier]}`}
-                              >
-                                {tier} ({items.length})
-                              </span>
-                              <div className="mt-1.5 flex flex-wrap gap-2">
-                                {items.map((entry) => {
-                                  const scrimStat = scrimChampStats.get(entry.championId);
-                                  return (
-                                    <button
-                                      key={entry.championId}
-                                      onClick={() =>
-                                        removeChampFromPlayer(player.id, entry.championId)
-                                      }
-                                      title={`${getChampName(entry.championId)}${
-                                        scrimStat
-                                          ? ` — Scrims: ${scrimStat.wr}% WR (${scrimStat.wins}W-${
-                                              scrimStat.games - scrimStat.wins
-                                            }L)`
-                                          : ''
-                                      } · Clic para quitar`}
-                                      className="group/champ relative h-10 w-10 overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 transition hover:border-red-500"
-                                    >
-                                      <img
-                                        src={getChampionIconUrl(entry.championId)}
-                                        alt={entry.championId}
-                                        className="h-full w-full object-cover"
-                                      />
-                                      {scrimStat && (
-                                        <span
-                                          className={`absolute inset-x-0 bottom-0 py-[1px] text-center font-mono text-[8px] font-extrabold leading-none ${
-                                            scrimStat.wr >= 50
-                                              ? 'bg-emerald-500/90 text-zinc-950'
-                                              : 'bg-red-500/90 text-white'
-                                          }`}
-                                        >
-                                          {scrimStat.wr}%
-                                        </span>
-                                      )}
-                                      <div className="absolute inset-0 flex items-center justify-center bg-black/75 opacity-0 transition group-hover/champ:opacity-100">
-                                        <X className="h-4 w-4 text-red-400" />
-                                      </div>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        {player.pool.length === 0 && (
-                          <p className="py-4 text-center text-xs text-zinc-500">
-                            Sin campeones asignados. Haz clic en "+ Campeón".
-                          </p>
                         )}
                       </div>
-                    </div>
 
-                    {/* Pie con Barra de Progreso Fearless */}
-                    <div className="mt-4 space-y-2 border-t border-zinc-800/80 pt-2.5">
-                      <p className="text-[11px] text-zinc-400">{player.notes}</p>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-zinc-500">
-                          Sólidos Bo5:{' '}
-                          <strong className="font-mono text-zinc-200">
-                            {fearlessCount}/5
-                          </strong>
-                        </span>
-                        <span
-                          className={`flex items-center gap-1 font-semibold ${
-                            isBo5Ready ? 'text-emerald-400' : 'text-amber-400'
-                          }`}
-                        >
-                          {isBo5Ready ? (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          ) : (
-                            <AlertTriangle className="h-3.5 w-3.5" />
-                          )}
-                          {isBo5Ready ? 'Listo para Fearless' : 'Ampliar Pool'}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            isBo5Ready ? 'bg-emerald-400' : 'bg-amber-400'
-                          }`}
-                          style={{ width: `${progressPct}%` }}
-                        />
-                      </div>
+                      {/* Pie */}
+                      {isManager ? (
+                        <div className="mt-4 flex items-center justify-between border-t border-violet-500/20 pt-2.5 text-[11px]">
+                          <span className="font-semibold text-violet-300">
+                            Staff / Management
+                          </span>
+                          <span className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-200">
+                            Dirección
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="mt-4 space-y-2 border-t border-zinc-800/80 pt-2.5">
+                          <p className="text-[11px] text-zinc-400">{player.notes}</p>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-zinc-500">
+                              Sólidos Bo5:{' '}
+                              <strong className="font-mono text-zinc-200">
+                                {fearlessCount}/5
+                              </strong>
+                            </span>
+                            <span
+                              className={`flex items-center gap-1 font-semibold ${
+                                isBo5Ready ? 'text-emerald-400' : 'text-amber-400'
+                              }`}
+                            >
+                              {isBo5Ready ? (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              ) : (
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                              )}
+                              {isBo5Ready ? 'Listo para Fearless' : 'Ampliar Pool'}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                isBo5Ready ? 'bg-emerald-400' : 'bg-amber-400'
+                              }`}
+                              style={{ width: `${progressPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       ) : (
-        /* VISTA 2: MATRIZ FEARLESS Bo5 (5 TITULARES LADO A LADO) */
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-5">
+        /* VISTA 2: MATRIZ FEARLESS Bo5 */
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
           {ROLES.map((role) => {
             const starter =
               players.find((p) => p.role === role && p.status === 'Titular') ||
-              players.find((p) => p.role === role);
+              players.find((p) => p.role === role && p.status !== 'Manager');
 
             return (
               <div
@@ -860,7 +955,7 @@ export default function RosterPool() {
                     Agrega un jugador para {role}.
                   </p>
                 ) : (
-                  <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
+                  <div className="space-y-2 lg:flex-1 lg:overflow-y-auto lg:pr-0.5">
                     {starter.pool.length === 0 ? (
                       <p className="py-6 text-center text-xs text-zinc-500">
                         Pool vacío.
@@ -916,16 +1011,16 @@ export default function RosterPool() {
         </div>
       )}
 
-      {/* MODAL CREAR / EDITAR JUGADOR */}
+      {/* MODAL CREAR / EDITAR INTEGRANTE */}
       {playerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
           <form
             onSubmit={handleSavePlayer}
-            className="w-full max-w-md space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow-2xl"
+            className="w-full max-w-md space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-zinc-100">
-                {editingProfileId ? 'Editar Jugador' : 'Agregar Jugador al Roster'}
+                {editingProfileId ? 'Editar Integrante' : 'Agregar al Roster / Staff'}
               </h3>
               <button
                 type="button"
@@ -937,7 +1032,9 @@ export default function RosterPool() {
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] text-zinc-400">Nickname (IGN)</label>
+              <label className="mb-1 block text-[11px] text-zinc-400">
+                Nombre / Nickname (IGN)
+              </label>
               <input
                 required
                 value={formIgn}
@@ -949,11 +1046,35 @@ export default function RosterPool() {
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">Rol</label>
+                <label className="mb-1 block text-[11px] text-zinc-400">Estado</label>
+                <select
+                  value={formStatus}
+                  onChange={(e) => {
+                    const next = e.target.value as PlayerStatus;
+                    setFormStatus(next);
+                    if (next === 'Manager' && formRank === 'Sovereign') {
+                      setFormRank('Staff / Gestión');
+                    } else if (next !== 'Manager' && formRank === 'Staff / Gestión') {
+                      setFormRank('Sovereign');
+                    }
+                  }}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-2 text-xs text-zinc-100 outline-none"
+                >
+                  <option value="Titular">Titular</option>
+                  <option value="Suplente">Suplente</option>
+                  <option value="Manager">Manager</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">
+                  {formStatus === 'Manager' ? 'Área' : 'Rol'}
+                </label>
                 <select
                   value={formRole}
+                  disabled={formStatus === 'Manager'}
                   onChange={(e) => setFormRole(e.target.value as LaneType)}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-2 text-xs text-zinc-100 outline-none"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-2 text-xs text-zinc-100 outline-none disabled:opacity-50"
                 >
                   {ROLES.map((r) => (
                     <option key={r} value={r}>
@@ -962,35 +1083,33 @@ export default function RosterPool() {
                   ))}
                 </select>
               </div>
+
               <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">Estado</label>
-                <select
-                  value={formStatus}
-                  onChange={(e) => setFormStatus(e.target.value as PlayerStatus)}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-2 text-xs text-zinc-100 outline-none"
-                >
-                  <option value="Titular">Titular</option>
-                  <option value="Suplente">Suplente</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">Elo / Rango</label>
+                <label className="mb-1 block text-[11px] text-zinc-400">
+                  {formStatus === 'Manager' ? 'Cargo' : 'Elo / Rango'}
+                </label>
                 <input
                   value={formRank}
                   onChange={(e) => setFormRank(e.target.value)}
-                  placeholder="Sovereign"
+                  placeholder={formStatus === 'Manager' ? 'Head Manager' : 'Sovereign'}
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100 outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] text-zinc-400">Notas de Estilo</label>
+              <label className="mb-1 block text-[11px] text-zinc-400">
+                {formStatus === 'Manager' ? 'Responsabilidades' : 'Notas de Estilo'}
+              </label>
               <textarea
                 rows={2}
                 value={formNotes}
                 onChange={(e) => setFormNotes(e.target.value)}
-                placeholder="Fortalezas, rol en equipo, comunicación..."
+                placeholder={
+                  formStatus === 'Manager'
+                    ? 'Agendar scrims, torneos, comunicación...'
+                    : 'Fortalezas, rol en equipo, comunicación...'
+                }
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 outline-none"
               />
             </div>
@@ -1012,7 +1131,7 @@ export default function RosterPool() {
                   ? 'Guardando...'
                   : editingProfileId
                   ? 'Guardar Cambios'
-                  : 'Guardar Jugador'}
+                  : 'Guardar'}
               </button>
             </div>
           </form>
@@ -1021,15 +1140,15 @@ export default function RosterPool() {
 
       {/* MODAL ASIGNAR CAMPEONES AL POOL */}
       {editingPoolPlayer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
+          <div className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2.5">
               <div>
                 <h3 className="text-sm font-bold text-zinc-100">
                   Champion Pool — {editingPoolPlayer.ign} ({editingPoolPlayer.role})
                 </h3>
                 <p className="text-[11px] text-zinc-400">
-                  Elige el tier y haz clic en los campeones para añadirlos o actualizar su nivel.
+                  Elige el tier y toca los campeones para añadirlos o actualizar su nivel.
                 </p>
               </div>
               <button
@@ -1056,7 +1175,7 @@ export default function RosterPool() {
               ))}
             </div>
 
-            <div className="mb-2.5 flex gap-2">
+            <div className="mb-2.5 flex flex-col gap-2 sm:flex-row">
               <div className="relative flex-1">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                 <input
@@ -1066,7 +1185,7 @@ export default function RosterPool() {
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-violet-500"
                 />
               </div>
-              <div className="flex gap-1">
+              <div className="flex gap-1 overflow-x-auto">
                 {(['ALL', ...ROLES] as const).map((lane) => (
                   <button
                     key={lane}
@@ -1074,7 +1193,7 @@ export default function RosterPool() {
                       setChampLaneFilter(lane);
                       setChampSearch('');
                     }}
-                    className={`rounded-lg px-2 py-1 text-[10px] font-semibold ${
+                    className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold ${
                       champLaneFilter === lane && !champSearch
                         ? 'bg-violet-600 text-white'
                         : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
@@ -1086,7 +1205,7 @@ export default function RosterPool() {
               </div>
             </div>
 
-            <div className="grid flex-1 grid-cols-5 gap-2 overflow-y-auto pr-1">
+            <div className="grid flex-1 grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
               {filteredChampions.map((champ) => {
                 const existing = editingPoolPlayer.pool.find(
                   (e) => e.championId === champ.id

@@ -64,9 +64,9 @@ interface TacticalArrow {
 
 interface ChannelVideo {
   videoId: string;
-  dbId?: string; // ID en Supabase si fue guardado por el usuario
+  dbId?: string;
   platform: PlatformType;
-  embedId?: string; // canal de Twitch, id de VOD/Clip de Twitch, id de TikTok o @usuario
+  embedId?: string;
   title: string;
   published: string;
   channelName: string;
@@ -174,7 +174,6 @@ const extractYouTubeId = (url: string): string | null => {
   return null;
 };
 
-// Parser universal para YouTube, Twitch (Live / VOD / Clip) y TikTok (Video / Live)
 const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | null => {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
@@ -182,7 +181,6 @@ const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | nul
   const today = new Date().toISOString().slice(0, 10);
   const normalizedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 
-  // 1. YouTube (Video, Live, Shorts)
   const ytId = extractYouTubeId(trimmed);
   if (ytId) {
     const isYtLive = /youtube\.com\/live\//i.test(trimmed);
@@ -200,7 +198,6 @@ const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | nul
     };
   }
 
-  // 2. Twitch Clip
   const twitchClipMatch =
     normalizedUrl.match(/clips\.twitch\.tv\/([a-zA-Z0-9_-]+)/i) ||
     normalizedUrl.match(/twitch\.tv\/[^/]+\/clip\/([a-zA-Z0-9_-]+)/i);
@@ -220,7 +217,6 @@ const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | nul
     };
   }
 
-  // 3. Twitch VOD
   const twitchVodMatch = normalizedUrl.match(/twitch\.tv\/videos\/(\d+)/i);
   if (twitchVodMatch?.[1]) {
     const vodId = twitchVodMatch[1];
@@ -238,7 +234,6 @@ const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | nul
     };
   }
 
-  // 4. Twitch Canal En Vivo
   const twitchLiveMatch = normalizedUrl.match(
     /(?:www\.|m\.)?twitch\.tv\/([a-zA-Z0-9_]{3,25})(?:\/|\?|$)/i
   );
@@ -263,7 +258,6 @@ const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | nul
     };
   }
 
-  // 5. TikTok Video
   const tiktokVideoMatch = normalizedUrl.match(/tiktok\.com\/@([^/]+)\/video\/(\d+)/i);
   if (tiktokVideoMatch?.[2]) {
     const user = tiktokVideoMatch[1];
@@ -282,7 +276,6 @@ const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | nul
     };
   }
 
-  // 6. TikTok Live (o perfil con /live)
   const tiktokLiveMatch = normalizedUrl.match(/tiktok\.com\/@([^/?#]+)(?:\/live)?/i);
   if (tiktokLiveMatch?.[1]) {
     const user = tiktokLiveMatch[1];
@@ -321,7 +314,6 @@ const getVideoBadge = (title: string): { text: string; style: string } | null =>
 };
 
 export default function VodRoom() {
-  // Catálogo del canal competitivo asiático + Catálogo guardado en Supabase
   const [asianVideos, setAsianVideos] = useState<ChannelVideo[]>([]);
   const [savedStreams, setSavedStreams] = useState<ChannelVideo[]>([]);
   const [channelName, setChannelName] = useState('Plataforma Live, VODs & Scrims');
@@ -330,33 +322,29 @@ export default function VodRoom() {
   const [feedSearch, setFeedSearch] = useState('');
   const [catalogTab, setCatalogTab] = useState<'all' | 'saved' | 'asian'>('all');
   const [showCatalog, setShowCatalog] = useState(true);
+  const [showAddFormMobile, setShowAddFormMobile] = useState(false);
 
-  // Formulario para agregar Twitch / TikTok / YouTube y guardarlo en Supabase
   const [customUrl, setCustomUrl] = useState('');
   const [customTitle, setCustomTitle] = useState('');
   const [savingStream, setSavingStream] = useState(false);
   const [urlError, setUrlError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Video activo + Modo Cine + Panel derecho (Marcadores o Chat de Twitch)
   const [activeVideo, setActiveVideo] = useState<ChannelVideo | null>(null);
   const [cinemaMode, setCinemaMode] = useState(false);
   const [rightTab, setRightTab] = useState<'notes' | 'chat'>('notes');
 
-  // Estado del reproductor
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
 
-  // Telestrator (dibujo encima del video)
   const [drawMode, setDrawMode] = useState<'off' | 'draw' | 'arrow'>('off');
   const [drawColor, setDrawColor] = useState('#facc15');
   const [lines, setLines] = useState<DrawLine[]>([]);
   const [arrows, setArrows] = useState<TacticalArrow[]>([]);
   const isDrawing = useRef(false);
 
-  // Marcadores por timestamp (persistidos en Supabase)
   const [notes, setNotes] = useState<VodNote[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
@@ -374,7 +362,6 @@ export default function VodRoom() {
   const parentHost =
     typeof window !== 'undefined' ? window.location.hostname : 'localhost';
 
-  // Cargar catálogo guardado (Twitch, TikTok, YouTube) desde Supabase
   const fetchSavedStreams = async () => {
     setLoadingSaved(true);
     try {
@@ -392,7 +379,6 @@ export default function VodRoom() {
           } catch {}
         }
       }
-      // Más recientes primero
       setSavedStreams(parsed.reverse());
     } catch (err) {
       console.error('Error cargando streams guardados:', err);
@@ -401,7 +387,6 @@ export default function VodRoom() {
     }
   };
 
-  // Cargar catálogo asiático desde backend (usando proxy de Vercel en prod)
   const fetchAsianFeed = async (forceRefresh = false) => {
     setLoadingFeed(true);
     try {
@@ -432,7 +417,6 @@ export default function VodRoom() {
     fetchAsianFeed();
   }, []);
 
-  // Cargar notas desde Supabase cuando cambia el video activo
   useEffect(() => {
     if (!activeVideo) {
       setNotes([]);
@@ -473,7 +457,6 @@ export default function VodRoom() {
     };
   }, [activeVideo?.videoId]);
 
-  // Ajustar tamaño del canvas Telestrator
   useEffect(() => {
     const el = stageWrapperRef.current;
     if (!el) return;
@@ -486,7 +469,6 @@ export default function VodRoom() {
     return () => observer.disconnect();
   }, [activeVideo, showCatalog, cinemaMode]);
 
-  // Inicializar YouTube aislado del DOM de React
   useEffect(() => {
     if (
       !activeVideo ||
@@ -564,7 +546,6 @@ export default function VodRoom() {
     };
   }, [activeVideo?.videoId, activeVideo?.platform, showCatalog]);
 
-  // Reloj del reproductor (YouTube, Local o cronómetro de sesión para Twitch/TikTok)
   useEffect(() => {
     if (!activeVideo || showCatalog) return;
 
@@ -588,7 +569,6 @@ export default function VodRoom() {
     return () => clearInterval(timer);
   }, [activeVideo, showCatalog]);
 
-  // Sincronización Socket.io
   useEffect(() => {
     socket.emit('room:join', ROOM_ID);
 
@@ -670,7 +650,6 @@ export default function VodRoom() {
     }
   };
 
-  // Agregar y guardar stream/VOD (YouTube, Twitch, TikTok) en Supabase
   const handleAddMediaUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     setUrlError(null);
@@ -685,11 +664,11 @@ export default function VodRoom() {
 
     setSavingStream(true);
     try {
-      // Evitar duplicados exactos en el catálogo guardado
       const existing = savedStreams.find((s) => s.videoId === parsed.videoId);
       if (existing) {
         setCustomUrl('');
         setCustomTitle('');
+        setShowAddFormMobile(false);
         handleSelectVideo(existing);
         return;
       }
@@ -711,6 +690,7 @@ export default function VodRoom() {
       emitVod({ type: 'catalog_refresh' });
       setCustomUrl('');
       setCustomTitle('');
+      setShowAddFormMobile(false);
       handleSelectVideo(savedItem);
     } catch (err: any) {
       setUrlError(err?.message || 'No se pudo guardar el stream en Supabase.');
@@ -756,6 +736,7 @@ export default function VodRoom() {
       isLocal: true,
       localUrl: objectUrl,
     };
+    setShowAddFormMobile(false);
     handleSelectVideo(localVid);
   };
 
@@ -780,7 +761,6 @@ export default function VodRoom() {
     emitVod({ type: 'rate', rate });
   };
 
-  // Atajos de teclado globales cuando se está viendo un VOD
   useEffect(() => {
     if (showCatalog || !activeVideo) return;
     const hasNativeControls =
@@ -938,7 +918,6 @@ export default function VodRoom() {
     emitVod({ type: 'draw', lines: [], arrows: [] });
   };
 
-  // Combinar catálogo según pestaña activa
   const combinedVideos =
     catalogTab === 'saved'
       ? savedStreams
@@ -957,30 +936,47 @@ export default function VodRoom() {
     activeVideo?.platform === 'youtube' || activeVideo?.platform === 'local';
 
   return (
-    <div translate="no" className="notranslate flex h-full flex-col gap-3 overflow-hidden">
+    <div
+      translate="no"
+      className="notranslate flex flex-col gap-2.5 pb-6 sm:gap-3 lg:h-full lg:overflow-hidden lg:pb-0"
+    >
       {/* Barra Superior */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
             <Tv className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-zinc-100">
-              Sala VOD & Streams Pro — {channelName}
+            <h2 className="truncate text-xs font-bold text-zinc-100 sm:text-sm">
+              Sala VOD & Streams Pro
             </h2>
             <p className="truncate text-[11px] text-zinc-400">
               {activeVideo && !showCatalog
                 ? activeVideo.title
-                : `${savedStreams.length} streams/VODs guardados · ${asianVideos.length} partidas asiáticas`}
+                : `${savedStreams.length} guardados · ${asianVideos.length} partidas Asia`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {showCatalog && (
+            <button
+              onClick={() => setShowAddFormMobile((v) => !v)}
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition lg:hidden ${
+                showAddFormMobile
+                  ? 'bg-zinc-800 text-zinc-200'
+                  : 'bg-violet-600 text-white'
+              }`}
+            >
+              {showAddFormMobile ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              <span>{showAddFormMobile ? 'Cerrar' : 'Agregar'}</span>
+            </button>
+          )}
+
           {!showCatalog && activeVideo && (
             <button
               onClick={() => setCinemaMode(!cinemaMode)}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`hidden items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition lg:flex ${
                 cinemaMode
                   ? 'bg-violet-600 text-white'
                   : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
@@ -999,14 +995,14 @@ export default function VodRoom() {
           {activeVideo && (
             <button
               onClick={() => setShowCatalog(!showCatalog)}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                 showCatalog
                   ? 'bg-violet-600 text-white hover:bg-violet-500'
                   : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
               }`}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              <span>{showCatalog ? 'Volver al Reproductor' : 'Ver Catálogo'}</span>
+              <span>{showCatalog ? 'Reproductor' : 'Catálogo'}</span>
             </button>
           )}
 
@@ -1016,7 +1012,7 @@ export default function VodRoom() {
               fetchAsianFeed(true);
             }}
             disabled={loadingFeed || loadingSaved}
-            className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 disabled:opacity-50 sm:px-3"
             title="Actualizar catálogo y streams guardados"
           >
             <RefreshCw
@@ -1024,21 +1020,25 @@ export default function VodRoom() {
                 loadingFeed || loadingSaved ? 'animate-spin' : ''
               }`}
             />
-            <span>Actualizar</span>
+            <span className="hidden sm:inline">Actualizar</span>
           </button>
         </div>
       </div>
 
-      {/* VISTA 1: PLATAFORMA DE STREAMS EN VIVO + VODs + CATÁLOGO */}
+      {/* VISTA 1: CATÁLOGO DE STREAMS Y VODS */}
       {showCatalog ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-4">
-          {/* Fila para Agregar Twitch / TikTok / YouTube y Guardar en Supabase */}
-          <div className="space-y-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-3">
+        <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+          {/* Formulario Agregar Twitch / TikTok / YouTube (colapsable en móvil, siempre visible en PC) */}
+          <div
+            className={`${
+              showAddFormMobile ? 'block' : 'hidden'
+            } space-y-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-3 lg:block`}
+          >
             <form
               onSubmit={handleAddMediaUrl}
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
             >
-              <div className="relative min-w-[260px] flex-[2]">
+              <div className="relative min-w-0 flex-[2] sm:min-w-[240px]">
                 <LinkIcon className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                 <input
                   type="text"
@@ -1047,8 +1047,8 @@ export default function VodRoom() {
                     setCustomUrl(e.target.value);
                     if (urlError) setUrlError(null);
                   }}
-                  placeholder="Pega enlace de Twitch (live/VOD/clip), TikTok (video/live) o YouTube..."
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
+                  placeholder="Pega enlace de Twitch, TikTok o YouTube..."
+                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500 sm:py-1.5"
                 />
               </div>
 
@@ -1056,38 +1056,40 @@ export default function VodRoom() {
                 type="text"
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="Título opcional (ej: Scrim vs T1 Live)"
-                className="min-w-[180px] flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
+                placeholder="Título opcional (ej: Scrim vs T1)"
+                className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500 sm:min-w-[160px] sm:py-1.5"
               />
 
-              <button
-                type="submit"
-                disabled={savingStream || !customUrl.trim()}
-                className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40"
-              >
-                {savingStream ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Plus className="h-3.5 w-3.5" />
-                )}
-                <span>Guardar y Ver</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingStream || !customUrl.trim()}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40 sm:flex-none sm:py-1.5"
+                >
+                  {savingStream ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Guardar y Ver</span>
+                </button>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="video/*"
-                onChange={handleLoadLocalFile}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
-              >
-                <Upload className="h-3.5 w-3.5 text-violet-400" />
-                <span>Local (.mp4)</span>
-              </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="video/*"
+                  onChange={handleLoadLocalFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 sm:py-1.5"
+                >
+                  <Upload className="h-3.5 w-3.5 text-violet-400" />
+                  <span>Local</span>
+                </button>
+              </div>
             </form>
 
             {urlError && (
@@ -1100,12 +1102,12 @@ export default function VodRoom() {
             )}
           </div>
 
-          {/* Pestañas de Plataforma + Buscador + Chips */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800/80 pb-3">
-            <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-1">
+          {/* Pestañas + Buscador + Chips en filas limpias deslizables */}
+          <div className="flex flex-col gap-2 border-b border-zinc-800/80 pb-3 lg:flex-row lg:flex-wrap lg:items-center">
+            <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-900/80 p-1">
               <button
                 onClick={() => setCatalogTab('all')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   catalogTab === 'all'
                     ? 'bg-violet-600 text-white'
                     : 'text-zinc-400 hover:text-zinc-200'
@@ -1115,18 +1117,18 @@ export default function VodRoom() {
               </button>
               <button
                 onClick={() => setCatalogTab('saved')}
-                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   catalogTab === 'saved'
                     ? 'bg-violet-600 text-white'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 <Bookmark className="h-3 w-3" />
-                Guardados & Live ({savedStreams.length})
+                Guardados ({savedStreams.length})
               </button>
               <button
                 onClick={() => setCatalogTab('asian')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   catalogTab === 'asian'
                     ? 'bg-violet-600 text-white'
                     : 'text-zinc-400 hover:text-zinc-200'
@@ -1136,13 +1138,13 @@ export default function VodRoom() {
               </button>
             </div>
 
-            <div className="relative min-w-[200px] flex-1">
+            <div className="relative min-w-[180px] flex-1">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
               <input
                 type="text"
                 value={feedSearch}
                 onChange={(e) => setFeedSearch(e.target.value)}
-                placeholder="Buscar stream, canal, Twitch, TikTok o partida..."
+                placeholder="Buscar stream, canal o partida..."
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pl-9 pr-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
               />
               {feedSearch && (
@@ -1156,7 +1158,7 @@ export default function VodRoom() {
             </div>
 
             {catalogTab !== 'saved' && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
                 {FILTER_CHIPS.map((chip) => {
                   const isActive =
                     feedSearch.toLowerCase() === chip.query.toLowerCase();
@@ -1164,7 +1166,7 @@ export default function VodRoom() {
                     <button
                       key={chip.label}
                       onClick={() => setFeedSearch(chip.query)}
-                      className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                      className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                         isActive
                           ? 'bg-zinc-100 font-semibold text-zinc-950'
                           : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
@@ -1178,10 +1180,10 @@ export default function VodRoom() {
             )}
           </div>
 
-          {/* Grid de Streams y Videos */}
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {/* Grid de Streams y Videos (scroll natural en móvil, scroll interno en PC) */}
+          <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
             {loadingFeed && loadingSaved ? (
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <div key={n} className="animate-pulse space-y-2.5">
                     <div className="aspect-video w-full rounded-xl bg-zinc-900" />
@@ -1196,11 +1198,11 @@ export default function VodRoom() {
                 <p>
                   {feedSearch
                     ? `No se encontraron resultados para "${feedSearch}".`
-                    : 'Aún no hay streams guardados. Pega un link de Twitch, TikTok o YouTube arriba para guardarlo.'}
+                    : 'Aún no hay streams guardados. Toca "+ Agregar" para pegar un link.'}
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 content-start gap-x-5 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-1 content-start gap-x-5 gap-y-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {filteredVideos.map((vid) => {
                   const isCurrent = activeVideo?.videoId === vid.videoId;
                   const meta = PLATFORM_META[vid.platform] || PLATFORM_META.youtube;
@@ -1252,7 +1254,6 @@ export default function VodRoom() {
 
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 to-transparent" />
 
-                        {/* Badges izquierda: EN VIVO o Plataforma */}
                         <div className="absolute left-2 top-2 flex items-center gap-1.5">
                           {vid.isLive && (
                             <span className="flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white shadow">
@@ -1275,12 +1276,11 @@ export default function VodRoom() {
                           )}
                         </div>
 
-                        {/* Botón eliminar si es stream guardado en Supabase */}
                         {vid.isSaved && vid.dbId && (
                           <button
                             onClick={(e) => handleDeleteSavedStream(e, vid)}
                             title="Eliminar del catálogo guardado"
-                            className="absolute right-2 top-2 z-10 rounded-lg bg-black/75 p-1.5 text-zinc-300 opacity-0 transition hover:bg-red-600 hover:text-white group-hover:opacity-100"
+                            className="absolute right-2 top-2 z-10 rounded-lg bg-black/75 p-1.5 text-zinc-300 transition hover:bg-red-600 hover:text-white lg:opacity-0 lg:group-hover:opacity-100"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1321,18 +1321,17 @@ export default function VodRoom() {
           </div>
         </div>
       ) : (
-        /* VISTA 2: REPRODUCTOR MULTIPLATAFORMA + TELESTRATOR + MARCADORES/CHAT */
+        /* VISTA 2: REPRODUCTOR MULTIPLATAFORMA + TELESTRATOR + MARCADORES */
         <div
-          className={`grid min-h-0 flex-1 gap-3 overflow-hidden ${
-            cinemaMode ? 'grid-cols-1' : 'grid-cols-[1fr_320px]'
+          className={`grid gap-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden ${
+            cinemaMode ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-[1fr_320px]'
           }`}
         >
-          <div className="flex min-h-0 flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5 lg:min-h-0">
             <div
               ref={stageWrapperRef}
-              className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-black"
+              className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-black lg:aspect-auto lg:min-h-0 lg:flex-1"
             >
-              {/* 1. Contenedor YouTube aislado */}
               <div
                 ref={ytMountRef}
                 className={`h-full w-full ${
@@ -1340,7 +1339,6 @@ export default function VodRoom() {
                 }`}
               />
 
-              {/* 2. Reproductor local (.mp4) */}
               {activeVideo?.platform === 'local' && activeVideo.localUrl && (
                 <video
                   ref={localVideoRef}
@@ -1352,7 +1350,6 @@ export default function VodRoom() {
                 />
               )}
 
-              {/* 3. Reproductor Twitch En Vivo */}
               {activeVideo?.platform === 'twitch-live' && activeVideo.embedId && (
                 <iframe
                   src={`https://player.twitch.tv/?channel=${activeVideo.embedId}&parent=${parentHost}&muted=false`}
@@ -1362,7 +1359,6 @@ export default function VodRoom() {
                 />
               )}
 
-              {/* 4. Reproductor Twitch VOD */}
               {activeVideo?.platform === 'twitch-vod' && activeVideo.embedId && (
                 <iframe
                   src={`https://player.twitch.tv/?video=${activeVideo.embedId}&parent=${parentHost}&muted=false`}
@@ -1372,7 +1368,6 @@ export default function VodRoom() {
                 />
               )}
 
-              {/* 5. Reproductor Twitch Clip */}
               {activeVideo?.platform === 'twitch-clip' && activeVideo.embedId && (
                 <iframe
                   src={`https://clips.twitch.tv/embed?clip=${activeVideo.embedId}&parent=${parentHost}`}
@@ -1382,7 +1377,6 @@ export default function VodRoom() {
                 />
               )}
 
-              {/* 6. Reproductor TikTok Video */}
               {activeVideo?.platform === 'tiktok-video' && activeVideo.embedId && (
                 <iframe
                   src={`https://www.tiktok.com/embed/v2/${activeVideo.embedId}`}
@@ -1392,22 +1386,21 @@ export default function VodRoom() {
                 />
               )}
 
-              {/* 7. TikTok Live (TikTok bloquea iframe en directos, se abre en ventana dedicada) */}
               {activeVideo?.platform === 'tiktok-live' && (
-                <div className="flex max-w-md flex-col items-center gap-4 px-6 text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-600/20 text-rose-400 ring-1 ring-rose-500/40">
-                    <Radio className="h-8 w-8 animate-pulse" />
+                <div className="flex max-w-md flex-col items-center gap-4 px-6 py-8 text-center">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-600/20 text-rose-400 ring-1 ring-rose-500/40">
+                    <Radio className="h-7 w-7 animate-pulse" />
                   </div>
                   <div className="space-y-1">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
                       TIKTOK LIVE GUARDADO
                     </span>
-                    <h3 className="pt-1 text-base font-bold text-zinc-100">
+                    <h3 className="pt-1 text-sm font-bold text-zinc-100 sm:text-base">
                       {activeVideo.title}
                     </h3>
                     <p className="text-xs text-zinc-400">
-                      TikTok bloquea la inserción directa de sus transmisiones en vivo dentro de otras webs. Ábrelo en una ventana flotante mientras tomas marcadores y notas aquí.
+                      Ábrelo en una ventana dedicada mientras tomas marcadores y notas aquí.
                     </p>
                   </div>
                   <button
@@ -1418,7 +1411,7 @@ export default function VodRoom() {
                         'noopener,noreferrer,width=1000,height=720'
                       )
                     }
-                    className="flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition hover:bg-rose-500"
+                    className="flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-lg transition hover:bg-rose-500"
                   >
                     <ExternalLink className="h-4 w-4" />
                     <span>Abrir Directo de TikTok</span>
@@ -1426,11 +1419,12 @@ export default function VodRoom() {
                 </div>
               )}
 
-              {/* Capa Telestrator (dibujo encima de cualquier reproductor) */}
               {activeVideo && (
                 <div
                   className={`absolute inset-0 z-20 ${
-                    drawMode === 'off' ? 'pointer-events-none' : 'cursor-crosshair'
+                    drawMode === 'off'
+                      ? 'pointer-events-none'
+                      : 'touch-none cursor-crosshair'
                   }`}
                 >
                   <Stage
@@ -1439,6 +1433,9 @@ export default function VodRoom() {
                     onMouseDown={handleMouseDown}
                     onMouseMove={handleMouseMove}
                     onMouseUp={handleMouseUp}
+                    onTouchStart={handleMouseDown}
+                    onTouchMove={handleMouseMove}
+                    onTouchEnd={handleMouseUp}
                   >
                     <Layer>
                       {lines.map((line, i) => (
@@ -1472,45 +1469,44 @@ export default function VodRoom() {
 
             {/* Controles Sincronizados + Telestrator */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-3 py-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {isNativeControllable ? (
                   <>
                     <button
                       onClick={() => jumpSeconds(-5)}
                       className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
-                      title="Retroceder 5s (←)"
+                      title="Retroceder 5s"
                     >
                       <SkipBack className="h-3.5 w-3.5" />
                     </button>
 
                     <button
                       onClick={togglePlaySync}
-                      className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
-                      title="Pausar / Reproducir (Espacio)"
+                      className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
                     >
-                      <span className="flex items-center">
-                        {isPlaying ? (
-                          <Pause className="h-3.5 w-3.5" />
-                        ) : (
-                          <Play className="h-3.5 w-3.5" />
-                        )}
+                      {isPlaying ? (
+                        <Pause className="h-3.5 w-3.5" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {isPlaying ? 'Pausar' : 'Reproducir'}
                       </span>
-                      <span>{isPlaying ? 'Pausar' : 'Reproducir'}</span>
                     </button>
 
                     <button
                       onClick={() => jumpSeconds(5)}
                       className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
-                      title="Adelantar 5s (→)"
+                      title="Adelantar 5s"
                     >
                       <SkipForward className="h-3.5 w-3.5" />
                     </button>
 
-                    <span className="ml-2 font-mono text-xs text-zinc-300">
+                    <span className="ml-1 font-mono text-[11px] text-zinc-300 sm:ml-2 sm:text-xs">
                       {formatTime(currentTime)} / {formatTime(duration)}
                     </span>
 
-                    <div className="ml-2 flex gap-1">
+                    <div className="ml-1 flex gap-1 sm:ml-2">
                       {[0.5, 1, 1.5].map((r) => (
                         <button
                           key={r}
@@ -1521,7 +1517,7 @@ export default function VodRoom() {
                               : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
                           }`}
                         >
-                          <span>{r}x</span>
+                          {r}x
                         </button>
                       ))}
                     </div>
@@ -1532,7 +1528,7 @@ export default function VodRoom() {
                     </span>
                   </>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {activeVideo && (
                       <span
                         className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
@@ -1543,7 +1539,7 @@ export default function VodRoom() {
                       </span>
                     )}
                     <span className="font-mono text-xs text-zinc-300">
-                      Sesión: {formatTime(currentTime)}
+                      {formatTime(currentTime)}
                     </span>
                     {activeVideo?.url && (
                       <a
@@ -1553,7 +1549,7 @@ export default function VodRoom() {
                         className="flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
                       >
                         <ExternalLink className="h-3 w-3 text-violet-400" />
-                        <span>Abrir original</span>
+                        <span>Abrir</span>
                       </a>
                     )}
                   </div>
@@ -1563,26 +1559,26 @@ export default function VodRoom() {
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => setDrawMode(drawMode === 'arrow' ? 'off' : 'arrow')}
-                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
                     drawMode === 'arrow'
                       ? 'bg-violet-600 text-white'
                       : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
                   }`}
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" />
-                  <span>Flecha</span>
+                  <span className="hidden sm:inline">Flecha</span>
                 </button>
 
                 <button
                   onClick={() => setDrawMode(drawMode === 'draw' ? 'off' : 'draw')}
-                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
                     drawMode === 'draw'
                       ? 'bg-violet-600 text-white'
                       : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
                   }`}
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                  <span>Lápiz</span>
+                  <span className="hidden sm:inline">Lápiz</span>
                 </button>
 
                 {['#facc15', '#f87171', '#38bdf8', '#a78bfa'].map((c) => (
@@ -1610,10 +1606,9 @@ export default function VodRoom() {
             </div>
           </div>
 
-          {/* Columna Derecha: Marcadores y Chat en vivo de Twitch (oculta en Modo Cine) */}
+          {/* Columna Derecha: Marcadores y Chat */}
           {!cinemaMode && (
-            <div className="flex min-h-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3.5">
-              {/* Switcher si es Twitch Live */}
+            <div className="flex flex-col rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3.5 lg:min-h-0">
               {activeVideo?.platform === 'twitch-live' && (
                 <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
                   <button
@@ -1646,7 +1641,7 @@ export default function VodRoom() {
               activeVideo.embedId ? (
                 <iframe
                   src={`https://www.twitch.tv/embed/${activeVideo.embedId}/chat?parent=${parentHost}&darkpopout`}
-                  className="min-h-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950"
+                  className="min-h-[360px] flex-1 rounded-xl border border-zinc-800 bg-zinc-950 lg:min-h-0"
                   title="Chat de Twitch"
                 />
               ) : (
@@ -1667,7 +1662,6 @@ export default function VodRoom() {
                         onClick={copyNotesToDiscord}
                         disabled={notes.length === 0}
                         className="flex items-center gap-1 rounded-md bg-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
-                        title="Copiar marcadores formateados para Discord"
                       >
                         {copiedNotes ? (
                           <Check className="h-3 w-3 text-emerald-400" />
@@ -1705,7 +1699,7 @@ export default function VodRoom() {
                                 : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300'
                             }`}
                           >
-                            <span>{tag}</span>
+                            {tag}
                           </button>
                         )
                       )}
@@ -1733,15 +1727,15 @@ export default function VodRoom() {
                     </div>
                   </form>
 
-                  <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+                  <div className="space-y-2 lg:flex-1 lg:overflow-y-auto lg:pr-1">
                     {loadingNotes ? (
                       <div className="flex items-center justify-center gap-2 py-8 text-xs text-zinc-500">
                         <Loader2 className="h-4 w-4 animate-spin text-violet-400" />
                         <span>Cargando marcadores...</span>
                       </div>
                     ) : notes.length === 0 ? (
-                      <p className="py-8 text-center text-xs text-zinc-500">
-                        Marca jugadas clave del stream o VOD para guardarlas en Supabase y exportarlas a Discord.
+                      <p className="py-6 text-center text-xs text-zinc-500">
+                        Marca jugadas clave del stream o VOD para guardarlas en Supabase.
                       </p>
                     ) : (
                       notes.map((note) => (
@@ -1766,7 +1760,7 @@ export default function VodRoom() {
                                 e.stopPropagation();
                                 deleteNote(note.id);
                               }}
-                              className="text-zinc-600 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+                              className="text-zinc-500 transition hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>

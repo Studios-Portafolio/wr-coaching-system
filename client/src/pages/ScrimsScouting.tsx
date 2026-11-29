@@ -235,13 +235,11 @@ export default function ScrimsScouting() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Filtros Scrims
   const [opponentFilter, setOpponentFilter] = useState('');
   const [sideFilter, setSideFilter] = useState<'all' | SideType>('all');
   const [resultFilter, setResultFilter] = useState<'all' | ResultType>('all');
   const [showScrimModal, setShowScrimModal] = useState(false);
 
-  // Formulario de Scrim avanzado
   const [fOpponent, setFOpponent] = useState('');
   const [fSide, setFSide] = useState<SideType>('blue');
   const [fResult, setFResult] = useState<ResultType>('win');
@@ -272,7 +270,6 @@ export default function ScrimsScouting() {
   const [fFocusGoal, setFFocusGoal] = useState('');
   const [fNotes, setFNotes] = useState('');
 
-  // Filtros y modal Scouting
   const [scoutSearch, setScoutSearch] = useState('');
   const [showScoutModal, setShowScoutModal] = useState(false);
 
@@ -286,7 +283,6 @@ export default function ScrimsScouting() {
   const [sWeakness, setSWeakness] = useState('');
   const [sNotes, setSNotes] = useState('');
 
-  // Carga inicial desde Supabase vía API
   useEffect(() => {
     let active = true;
     const loadAll = async () => {
@@ -315,7 +311,6 @@ export default function ScrimsScouting() {
     };
   }, []);
 
-  // Analítica calculada en tiempo real
   const stats = useMemo(() => {
     const total = scrims.length;
     const wins = scrims.filter((s) => s.result === 'win').length;
@@ -569,28 +564,52 @@ export default function ScrimsScouting() {
   );
 
   return (
-    <div translate="no" className="notranslate flex h-full flex-col gap-3 overflow-hidden">
+    <div
+      translate="no"
+      className="notranslate flex flex-col gap-2.5 pb-6 sm:gap-3 lg:h-full lg:overflow-hidden lg:pb-0"
+    >
       {/* Header + Pestañas */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
-            <BarChart3 className="h-4 w-4" />
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 sm:px-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/30">
+              <BarChart3 className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-xs font-bold text-zinc-100 sm:text-sm">
+                Scrims & Scouting
+              </h2>
+              <p className="text-[11px] text-zinc-400">
+                Supabase · Drafts, objetivos y rivales
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-100">
-              Scrims, Macro Analytics & Scouting
-            </h2>
-            <p className="text-[11px] text-zinc-400">
-              Conectado a Supabase · Drafts, objetivos y perfiles rivales
-            </p>
+
+          <div className="flex items-center gap-1.5 lg:hidden">
+            <button
+              onClick={exportJson}
+              className="rounded-lg bg-zinc-800 p-2 text-zinc-300 hover:bg-zinc-700"
+              title="Descargar JSON"
+            >
+              <Download className="h-3.5 w-3.5 text-violet-400" />
+            </button>
+            <button
+              onClick={() =>
+                activeTab === 'scouting' ? setShowScoutModal(true) : setShowScrimModal(true)
+              }
+              className="flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{activeTab === 'scouting' ? 'Rival' : 'Scrim'}</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="grid flex-1 grid-cols-3 rounded-xl border border-zinc-800 bg-zinc-950 p-0.5 lg:flex lg:flex-none">
             <button
               onClick={() => setActiveTab('scrims')}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'scrims'
                   ? 'bg-violet-600 text-white'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -602,7 +621,7 @@ export default function ScrimsScouting() {
 
             <button
               onClick={() => setActiveTab('analytics')}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'analytics'
                   ? 'bg-violet-600 text-white'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -614,7 +633,7 @@ export default function ScrimsScouting() {
 
             <button
               onClick={() => setActiveTab('scouting')}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'scouting'
                   ? 'bg-violet-600 text-white'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -625,31 +644,33 @@ export default function ScrimsScouting() {
             </button>
           </div>
 
-          <button
-            onClick={exportJson}
-            className="flex items-center gap-1.5 rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700"
-            title="Descargar respaldo JSON de scrims y scouting"
-          >
-            <Download className="h-3.5 w-3.5 text-violet-400" />
-          </button>
+          <div className="hidden items-center gap-2 lg:flex">
+            <button
+              onClick={exportJson}
+              className="flex items-center gap-1.5 rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700"
+              title="Descargar respaldo JSON"
+            >
+              <Download className="h-3.5 w-3.5 text-violet-400" />
+            </button>
 
-          {activeTab === 'scouting' ? (
-            <button
-              onClick={() => setShowScoutModal(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Nuevo Rival</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => setShowScrimModal(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Registrar Scrim</span>
-            </button>
-          )}
+            {activeTab === 'scouting' ? (
+              <button
+                onClick={() => setShowScoutModal(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Nuevo Rival</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowScrimModal(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Registrar Scrim</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -657,56 +678,53 @@ export default function ScrimsScouting() {
       {error && (
         <div className="flex items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300">
           <span>{error}</span>
-          <button
-            onClick={() => setError(null)}
-            className="rounded p-1 hover:bg-red-500/20"
-          >
+          <button onClick={() => setError(null)} className="rounded p-1 hover:bg-red-500/20">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* KPIs Compactos */}
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3.5 py-2.5">
+      {/* KPIs Compactos y Simétricos */}
+      <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-5">
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-3.5 sm:py-2.5">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
             Winrate Total
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-lg font-bold text-zinc-100">{stats.winrate}%</span>
+          <div className="mt-0.5 flex items-baseline justify-between">
+            <span className="text-base font-bold text-zinc-100 sm:text-lg">{stats.winrate}%</span>
             <span className="text-[11px] text-zinc-500">
               {stats.wins}W - {stats.total - stats.wins}L
             </span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-blue-500/20 bg-zinc-900/50 px-3.5 py-2.5">
+        <div className="rounded-xl border border-blue-500/20 bg-zinc-900/50 px-3 py-2 sm:px-3.5 sm:py-2.5">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">
-            Lado Azul / Rojo
+            Azul / Rojo
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-lg font-bold text-blue-300">{stats.blueWr}%</span>
+          <div className="mt-0.5 flex items-baseline justify-between">
+            <span className="text-base font-bold text-blue-300 sm:text-lg">{stats.blueWr}%</span>
             <span className="text-sm font-bold text-red-300">{stats.redWr}%</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3.5 py-2.5">
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-3.5 sm:py-2.5">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-400">
-            1er Dragón / Heraldo
+            1er Dragón
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-lg font-bold text-zinc-100">{stats.fdRate}%</span>
-            <span className="text-xs text-zinc-400">Heraldo: {stats.fhRate}%</span>
+          <div className="mt-0.5 flex items-baseline justify-between">
+            <span className="text-base font-bold text-zinc-100 sm:text-lg">{stats.fdRate}%</span>
+            <span className="text-[11px] text-zinc-400">Her: {stats.fhRate}%</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3.5 py-2.5">
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-3.5 sm:py-2.5">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-            Oro Prom. @8m
+            Oro @8m
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
+          <div className="mt-0.5 flex items-baseline justify-between">
             <span
-              className={`text-lg font-bold ${
+              className={`text-base font-bold sm:text-lg ${
                 stats.avgGold8 >= 0 ? 'text-emerald-400' : 'text-red-400'
               }`}
             >
@@ -716,12 +734,12 @@ export default function ScrimsScouting() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3.5 py-2.5">
+        <div className="col-span-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-3.5 sm:py-2.5 lg:col-span-1">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
             Duración Media
           </p>
-          <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-lg font-bold text-zinc-100">{stats.avgDur}m</span>
+          <div className="mt-0.5 flex items-baseline justify-between">
+            <span className="text-base font-bold text-zinc-100 sm:text-lg">{stats.avgDur}m</span>
             <span className="flex items-center gap-1 text-[11px] text-zinc-500">
               <Clock className="h-3 w-3" /> {stats.total} mapas
             </span>
@@ -731,18 +749,18 @@ export default function ScrimsScouting() {
 
       {/* ESTADO DE CARGA */}
       {loading ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 text-zinc-400">
+        <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/40 text-zinc-400">
           <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
           <p className="text-xs">Cargando scrims y scouting desde Supabase...</p>
         </div>
       ) : (
         <>
-          {/* PESTAÑA 1: HISTORIAL DE SCRIMS CON DRAFTS Y OBJETIVOS */}
+          {/* PESTAÑA 1: HISTORIAL DE SCRIMS */}
           {activeTab === 'scrims' && (
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-4">
+            <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
               {/* Filtros */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative max-w-xs flex-1">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <div className="relative flex-1 sm:max-w-xs">
                   <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                   <input
                     type="text"
@@ -761,43 +779,45 @@ export default function ScrimsScouting() {
                   )}
                 </div>
 
-                <div className="flex gap-1">
-                  {(['all', 'blue', 'red'] as const).map((s) => (
-                    <button
-                      key={s}
-                      onClick={() => setSideFilter(s)}
-                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                        sideFilter === s
-                          ? 'bg-violet-600 text-white'
-                          : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {s === 'all' ? 'Ambos Lados' : s === 'blue' ? 'Azul' : 'Rojo'}
-                    </button>
-                  ))}
-                </div>
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0">
+                  <div className="flex shrink-0 gap-1">
+                    {(['all', 'blue', 'red'] as const).map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setSideFilter(s)}
+                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                          sideFilter === s
+                            ? 'bg-violet-600 text-white'
+                            : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {s === 'all' ? 'Todos' : s === 'blue' ? 'Azul' : 'Rojo'}
+                      </button>
+                    ))}
+                  </div>
 
-                <div className="flex gap-1">
-                  {(['all', 'win', 'loss'] as const).map((r) => (
-                    <button
-                      key={r}
-                      onClick={() => setResultFilter(r)}
-                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                        resultFilter === r
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {r === 'all' ? 'Todos' : r === 'win' ? 'Victorias' : 'Derrotas'}
-                    </button>
-                  ))}
+                  <div className="flex shrink-0 gap-1">
+                    {(['all', 'win', 'loss'] as const).map((r) => (
+                      <button
+                        key={r}
+                        onClick={() => setResultFilter(r)}
+                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                          resultFilter === r
+                            ? 'bg-zinc-100 text-zinc-950'
+                            : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {r === 'all' ? 'W/L' : r === 'win' ? 'Victorias' : 'Derrotas'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
               {/* Lista de Mapas */}
-              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
+              <div className="space-y-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
                 {scrims.length === 0 ? (
-                  <div className="flex h-full flex-col items-center justify-center gap-3 py-10 text-center">
+                  <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
                     <Swords className="h-8 w-8 text-zinc-600" />
                     <div>
                       <p className="text-sm font-bold text-zinc-200">
@@ -807,7 +827,7 @@ export default function ScrimsScouting() {
                         Registra tu primer mapa o carga 3 scrims de ejemplo.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       <button
                         disabled={saving}
                         onClick={seedScrims}
@@ -826,7 +846,7 @@ export default function ScrimsScouting() {
                     </div>
                   </div>
                 ) : filteredScrims.length === 0 ? (
-                  <div className="flex h-40 items-center justify-center text-xs text-zinc-500">
+                  <div className="flex h-36 items-center justify-center text-xs text-zinc-500">
                     No hay scrims que coincidan con los filtros.
                   </div>
                 ) : (
@@ -837,14 +857,13 @@ export default function ScrimsScouting() {
                         key={m.id}
                         className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/60 transition hover:border-zinc-700"
                       >
-                        {/* Fila Resumen */}
                         <div
                           onClick={() => setExpandedId(isOpen ? null : m.id)}
-                          className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3"
+                          className="flex cursor-pointer flex-col gap-2.5 px-3.5 py-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:px-4"
                         >
                           <div className="flex items-center gap-3">
                             <span
-                              className={`w-16 rounded-lg border py-1 text-center text-[11px] font-bold uppercase ${
+                              className={`w-14 shrink-0 rounded-lg border py-1 text-center text-[11px] font-bold uppercase ${
                                 m.result === 'win'
                                   ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
                                   : 'border-red-500/30 bg-red-500/15 text-red-300'
@@ -853,9 +872,9 @@ export default function ScrimsScouting() {
                               {m.result === 'win' ? 'WIN' : 'LOSS'}
                             </span>
 
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-zinc-100">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-sm font-bold text-zinc-100">
                                   vs {m.opponent}
                                 </span>
                                 <span
@@ -868,70 +887,69 @@ export default function ScrimsScouting() {
                                   {m.side === 'blue' ? 'Azul' : 'Rojo'}
                                 </span>
                                 <span className="font-mono text-xs text-zinc-300">
-                                  {m.kills} - {m.deaths}
+                                  {m.kills}-{m.deaths}
                                 </span>
                                 <span className="font-mono text-[11px] text-zinc-500">
                                   {m.durationMins}m
                                 </span>
                               </div>
-                              <p className="mt-0.5 text-[11px] text-zinc-400">
-                                Objetivo: <span className="text-zinc-200">{m.focusGoal}</span>
+                              <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                                {m.focusGoal}
                               </p>
                             </div>
                           </div>
 
-                          {/* Retratos de nuestra comp vs rival */}
-                          <div className="flex items-center gap-3">
-                            <div className="flex items-center gap-1">
-                              {m.ourComp.map((cId, i) => (
-                                <img
-                                  key={`o-${i}`}
-                                  src={getChampionIconUrl(cId)}
-                                  alt={cId}
-                                  title={`${ROLES[i]}: ${getChampName(cId)}`}
-                                  className="h-7 w-7 rounded-md border border-blue-500/40 object-cover"
-                                />
-                              ))}
+                          {/* Composiciones */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-end lg:gap-3">
+                            <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-0.5 sm:gap-1">
+                                {m.ourComp.map((cId, i) => (
+                                  <img
+                                    key={`o-${i}`}
+                                    src={getChampionIconUrl(cId)}
+                                    alt={cId}
+                                    title={`${ROLES[i]}: ${getChampName(cId)}`}
+                                    className="h-6 w-6 rounded-md border border-blue-500/40 object-cover sm:h-7 sm:w-7"
+                                  />
+                                ))}
+                              </div>
+                              <span className="text-[9px] font-bold text-zinc-600">VS</span>
+                              <div className="flex items-center gap-0.5 sm:gap-1">
+                                {m.enemyComp.map((cId, i) => (
+                                  <img
+                                    key={`e-${i}`}
+                                    src={getChampionIconUrl(cId)}
+                                    alt={cId}
+                                    title={`${ROLES[i]}: ${getChampName(cId)}`}
+                                    className="h-6 w-6 rounded-md border border-red-500/40 object-cover opacity-85 sm:h-7 sm:w-7"
+                                  />
+                                ))}
+                              </div>
                             </div>
-                            <span className="text-[10px] font-bold text-zinc-600">VS</span>
-                            <div className="flex items-center gap-1">
-                              {m.enemyComp.map((cId, i) => (
-                                <img
-                                  key={`e-${i}`}
-                                  src={getChampionIconUrl(cId)}
-                                  alt={cId}
-                                  title={`${ROLES[i]}: ${getChampName(cId)}`}
-                                  className="h-7 w-7 rounded-md border border-red-500/40 object-cover opacity-85"
-                                />
-                              ))}
-                            </div>
-                          </div>
 
-                          {/* Badges de macro + expandir */}
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
-                                m.goldDiff8m >= 0
-                                  ? 'bg-emerald-500/10 text-emerald-300'
-                                  : 'bg-red-500/10 text-red-300'
-                              }`}
-                            >
-                              @8m: {m.goldDiff8m >= 0 ? `+${m.goldDiff8m}` : m.goldDiff8m}
-                            </span>
-                            <span className="font-mono text-[11px] text-zinc-500">{m.date}</span>
-                            {isOpen ? (
-                              <ChevronUp className="h-4 w-4 text-zinc-400" />
-                            ) : (
-                              <ChevronDown className="h-4 w-4 text-zinc-400" />
-                            )}
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                                  m.goldDiff8m >= 0
+                                    ? 'bg-emerald-500/10 text-emerald-300'
+                                    : 'bg-red-500/10 text-red-300'
+                                }`}
+                              >
+                                {m.goldDiff8m >= 0 ? `+${m.goldDiff8m}` : m.goldDiff8m}
+                              </span>
+                              {isOpen ? (
+                                <ChevronUp className="h-4 w-4 text-zinc-400" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4 text-zinc-400" />
+                              )}
+                            </div>
                           </div>
                         </div>
 
-                        {/* Detalle Expandido */}
                         {isOpen && (
-                          <div className="border-t border-zinc-800/80 bg-zinc-950/60 px-4 py-3">
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <div className="border-t border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3 sm:px-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                                 <span
                                   className={`rounded-md border px-2 py-0.5 font-semibold ${
                                     m.firstBlood
@@ -939,7 +957,7 @@ export default function ScrimsScouting() {
                                       : 'border-zinc-800 bg-zinc-900 text-zinc-500'
                                   }`}
                                 >
-                                  1ra Sangre: {m.firstBlood ? 'Sí' : 'No'}
+                                  FB: {m.firstBlood ? 'Sí' : 'No'}
                                 </span>
                                 <span
                                   className={`rounded-md border px-2 py-0.5 font-semibold ${
@@ -957,19 +975,19 @@ export default function ScrimsScouting() {
                                       : 'border-zinc-800 bg-zinc-900 text-zinc-500'
                                   }`}
                                 >
-                                  1er Heraldo: {m.firstHerald ? 'Sí' : 'No'}
+                                  Heraldo: {m.firstHerald ? 'Sí' : 'No'}
                                 </span>
                                 <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-semibold text-zinc-300">
                                   Barones: {m.barons}
                                 </span>
                                 <span className="flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-semibold text-violet-300">
-                                  <Award className="h-3 w-3" /> MVP: {m.mvp}
+                                  <Award className="h-3 w-3" /> {m.mvp}
                                 </span>
                               </div>
 
                               <button
                                 onClick={() => handleDeleteScrim(m.id)}
-                                className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-900 hover:text-red-400"
+                                className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-red-400"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                                 <span>Eliminar</span>
@@ -977,7 +995,7 @@ export default function ScrimsScouting() {
                             </div>
 
                             <p className="mt-2.5 text-xs leading-relaxed text-zinc-300">
-                              <span className="font-semibold text-zinc-400">Notas del Coach: </span>
+                              <span className="font-semibold text-zinc-400">Notas: </span>
                               {m.notes}
                             </p>
                           </div>
@@ -992,12 +1010,12 @@ export default function ScrimsScouting() {
 
           {/* PESTAÑA 2: ANALÍTICA AUTOMÁTICA */}
           {activeTab === 'analytics' && (
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pr-1 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:overflow-y-auto lg:pr-1">
               <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
                 <div className="mb-3 flex items-center gap-2">
                   <Flame className="h-4 w-4 text-violet-400" />
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
-                    Campeones Más Jugados (Nuestro Equipo)
+                    Campeones Más Jugados
                   </h3>
                 </div>
                 <div className="space-y-2">
@@ -1020,19 +1038,19 @@ export default function ScrimsScouting() {
                           <div>
                             <p className="text-xs font-semibold text-zinc-100">{c.name}</p>
                             <p className="text-[10px] text-zinc-500">
-                              {c.games} {c.games === 1 ? 'mapa' : 'mapas'} ({c.wins}W -{' '}
+                              {c.games} {c.games === 1 ? 'mapa' : 'mapas'} ({c.wins}W-
                               {c.games - c.wins}L)
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <div className="h-1.5 w-24 overflow-hidden rounded-full bg-zinc-800">
+                        <div className="flex items-center gap-2.5">
+                          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800 sm:w-24">
                             <div
                               className="h-full rounded-full bg-violet-500"
                               style={{ width: `${c.wr}%` }}
                             />
                           </div>
-                          <span className="w-10 text-right font-mono text-xs font-bold text-zinc-200">
+                          <span className="w-9 text-right font-mono text-xs font-bold text-zinc-200">
                             {c.wr}%
                           </span>
                         </div>
@@ -1066,7 +1084,7 @@ export default function ScrimsScouting() {
                             {row.games} {row.games === 1 ? 'mapa jugado' : 'mapas jugados'}
                           </p>
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5">
                           <span className="font-mono text-xs font-semibold text-emerald-400">
                             {row.wins}W
                           </span>
@@ -1085,9 +1103,9 @@ export default function ScrimsScouting() {
             </div>
           )}
 
-          {/* PESTAÑA 3: SCOUTING DE RIVALES VISUAL */}
+          {/* PESTAÑA 3: SCOUTING DE RIVALES */}
           {activeTab === 'scouting' && (
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-4">
+            <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
               <div className="relative max-w-md">
                 <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                 <input
@@ -1108,7 +1126,7 @@ export default function ScrimsScouting() {
               </div>
 
               {profiles.length === 0 ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
+                <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
                   <ShieldAlert className="h-8 w-8 text-zinc-600" />
                   <div>
                     <p className="text-sm font-bold text-zinc-200">
@@ -1118,7 +1136,7 @@ export default function ScrimsScouting() {
                       Crea una ficha nueva o carga los 2 equipos de ejemplo.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       disabled={saving}
                       onClick={seedScouting}
@@ -1137,7 +1155,7 @@ export default function ScrimsScouting() {
                   </div>
                 </div>
               ) : (
-                <div className="grid min-h-0 flex-1 content-start grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
+                <div className="grid content-start grid-cols-1 gap-3 md:grid-cols-2 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:overflow-y-auto lg:pr-1">
                   {filteredProfiles.map((prof) => {
                     const h2hRecord = stats.h2h.find(
                       (h) => h.opponent.toLowerCase() === prof.teamName.toLowerCase()
@@ -1173,7 +1191,7 @@ export default function ScrimsScouting() {
 
                             <button
                               onClick={() => handleDeleteScout(prof.id)}
-                              className="rounded p-1 text-zinc-600 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+                              className="rounded p-1 text-zinc-500 transition hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1250,16 +1268,16 @@ export default function ScrimsScouting() {
         </>
       )}
 
-      {/* MODAL REGISTRAR SCRIM AVANZADO */}
+      {/* MODAL REGISTRAR SCRIM */}
       {showScrimModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
           <form
             onSubmit={handleAddScrim}
-            className="max-h-[90vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow-2xl"
+            className="max-h-[88dvh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5"
           >
             <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
               <h3 className="text-sm font-bold text-zinc-100">
-                Registrar Mapa de Scrim (Completo)
+                Registrar Mapa de Scrim
               </h3>
               <button
                 type="button"
@@ -1452,7 +1470,7 @@ export default function ScrimsScouting() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] text-zinc-400">
                   Objetivo del Bloque
@@ -1508,10 +1526,10 @@ export default function ScrimsScouting() {
 
       {/* MODAL NUEVO PERFIL DE SCOUTING */}
       {showScoutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
           <form
             onSubmit={handleAddScout}
-            className="w-full max-w-md space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow-2xl"
+            className="max-h-[88dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-zinc-100">Nueva Ficha de Scouting</h3>
