@@ -241,7 +241,6 @@ function parseYouTubeRss(xml: string): ChannelVideo[] {
 const normalizeChampKey = (raw: string) =>
   raw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 
-// Helper para validar sesión de Administrador en el servidor
 async function verifyAdminRequest(req: express.Request): Promise<{
   ok: boolean;
   token?: string;
@@ -339,7 +338,6 @@ app.post('/api/auth/verify-code', async (req, res) => {
       return res.status(400).json({ error: 'El código debe tener exactamente 5 números.' });
     }
 
-    // 1. Verificar si es el Código Maestro de Admin
     if (code === ADMIN_CODE) {
       const token = crypto.randomBytes(32).toString('hex');
       const sessionExpiresAt = Date.now() + THIRTY_DAYS_MS;
@@ -367,7 +365,6 @@ app.post('/api/auth/verify-code', async (req, res) => {
       });
     }
 
-    // 2. Flujo normal de código temporal de 5 dígitos
     const record = await prisma.vodNote.findFirst({
       where: { videoId: AUTH_CODE_KEY, tag: code },
       orderBy: { createdAt: 'desc' },
@@ -497,6 +494,76 @@ app.get('/api/auth/sessions', async (req, res) => {
     }
 
     res.json(activeSessions);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Generar código instantáneo desde el Panel Admin (sin correo)
+app.post('/api/auth/generate-code', async (req, res) => {
+  try {
+    const auth = await verifyAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(403).json({ error: 'Acceso solo para Administrador.' });
+    }
+
+    const requesterName = String(req.body?.name || '').trim();
+    if (!requesterName) {
+      return res.status(400).json({ error: 'Escribe el nombre o IGN del miembro.' });
+    }
+
+    const code = String(crypto.randomInt(10000, 100000));
+    const expiresAt = Date.now() + FIFTEEN_MINS_MS;
+
+    await prisma.vodNote.create({
+      data: {
+        videoId: AUTH_CODE_KEY,
+        time: expiresAt,
+        tag: code,
+        text: JSON.stringify({ name: requesterName, expiresAt }),
+      },
+    });
+
+    res.status(201).json({ ok: true, code, name: requesterName, expiresAt });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Extender sesión (+30 días o los días indicados)
+app.put('/api/auth/sessions/:id/extend', async (req, res) => {
+  try {
+    const auth = await verifyAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(403).json({ error: 'Acceso solo para Administrador.' });
+    }
+
+    const days = Math.max(1, Math.min(365, Number(req.body?.days) || 30));
+    const session = await prisma.vodNote.findUnique({ where: { id: req.params.id } });
+    if (!session || session.videoId !== AUTH_SESSION_KEY) {
+      return res.status(404).json({ error: 'Sesión no encontrada.' });
+    }
+
+    let parsed: { name?: string; role?: string; expiresAt?: number; createdAt?: number } = {};
+    try {
+      parsed = JSON.parse(session.text);
+    } catch {}
+
+    const baseTime = Math.max(Date.now(), Number(parsed.expiresAt || session.time || 0));
+    const nextExpiresAt = baseTime + days * 24 * 60 * 60 * 1000;
+
+    await prisma.vodNote.update({
+      where: { id: session.id },
+      data: {
+        time: nextExpiresAt,
+        text: JSON.stringify({
+          ...parsed,
+          expiresAt: nextExpiresAt,
+        }),
+      },
+    });
+
+    res.json({ ok: true, id: session.id, expiresAt: nextExpiresAt });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
