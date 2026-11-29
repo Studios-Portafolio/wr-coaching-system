@@ -41,6 +41,7 @@ import {
   Crosshair,
   Navigation,
   Flame,
+  Box,
 } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { api } from '../services/api';
@@ -129,39 +130,40 @@ const CATEGORY_STYLES: Record<PlayCategory, string> = {
   Teamfight: 'border-red-500/30 bg-red-500/15 text-red-300',
 };
 
+// Coordenadas calibradas para el área jugable interna del nuevo mapa
 const TURRET_ZONES: Array<{ id: string; team: 'blue' | 'red'; x: number; y: number }> = [
   // Lado Azul
-  { id: 'bt-top-1', team: 'blue', x: 108, y: 192 },
-  { id: 'bt-top-2', team: 'blue', x: 112, y: 312 },
-  { id: 'bt-mid-1', team: 'blue', x: 232, y: 328 },
-  { id: 'bt-mid-2', team: 'blue', x: 190, y: 372 },
-  { id: 'bt-bot-1', team: 'blue', x: 365, y: 462 },
-  { id: 'bt-bot-2', team: 'blue', x: 252, y: 458 },
+  { id: 'bt-top-1', team: 'blue', x: 152, y: 218 },
+  { id: 'bt-top-2', team: 'blue', x: 156, y: 312 },
+  { id: 'bt-mid-1', team: 'blue', x: 244, y: 320 },
+  { id: 'bt-mid-2', team: 'blue', x: 210, y: 356 },
+  { id: 'bt-bot-1', team: 'blue', x: 350, y: 422 },
+  { id: 'bt-bot-2', team: 'blue', x: 262, y: 420 },
   // Lado Rojo
-  { id: 'rt-top-1', team: 'red', x: 202, y: 98 },
-  { id: 'rt-top-2', team: 'red', x: 316, y: 100 },
-  { id: 'rt-mid-1', team: 'red', x: 328, y: 232 },
-  { id: 'rt-mid-2', team: 'red', x: 372, y: 188 },
-  { id: 'rt-bot-1', team: 'red', x: 452, y: 370 },
-  { id: 'rt-bot-2', team: 'red', x: 448, y: 252 },
+  { id: 'rt-top-1', team: 'red', x: 218, y: 140 },
+  { id: 'rt-top-2', team: 'red', x: 306, y: 142 },
+  { id: 'rt-mid-1', team: 'red', x: 316, y: 242 },
+  { id: 'rt-mid-2', team: 'red', x: 350, y: 206 },
+  { id: 'rt-bot-1', team: 'red', x: 408, y: 344 },
+  { id: 'rt-bot-2', team: 'red', x: 404, y: 254 },
 ];
 
 const OBJECTIVE_ZONES = [
-  { id: 'baron', label: 'BARÓN / HERALDO', x: 196, y: 185, color: '#a78bfa' },
-  { id: 'dragon', label: 'DRAGÓN', x: 364, y: 378, color: '#f59e0b' },
+  { id: 'baron', label: 'BARÓN / HERALDO', x: 222, y: 214, color: '#a78bfa' },
+  { id: 'dragon', label: 'DRAGÓN', x: 338, y: 350, color: '#f59e0b' },
 ];
 
 const INITIAL_TOKENS: Token[] = [
-  { id: 'b-top', role: 'TOP', team: 'blue', x: 112, y: 138 },
-  { id: 'b-jg', role: 'JG', team: 'blue', x: 182, y: 342 },
-  { id: 'b-mid', role: 'MID', team: 'blue', x: 254, y: 306 },
-  { id: 'b-adc', role: 'ADC', team: 'blue', x: 412, y: 458 },
-  { id: 'b-sup', role: 'SUP', team: 'blue', x: 374, y: 462 },
-  { id: 'r-top', role: 'TOP', team: 'red', x: 154, y: 104 },
-  { id: 'r-jg', role: 'JG', team: 'red', x: 378, y: 215 },
-  { id: 'r-mid', role: 'MID', team: 'red', x: 306, y: 254 },
-  { id: 'r-adc', role: 'ADC', team: 'red', x: 448, y: 422 },
-  { id: 'r-sup', role: 'SUP', team: 'red', x: 450, y: 382 },
+  { id: 'b-top', role: 'TOP', team: 'blue', x: 158, y: 175 },
+  { id: 'b-jg', role: 'JG', team: 'blue', x: 208, y: 328 },
+  { id: 'b-mid', role: 'MID', team: 'blue', x: 262, y: 300 },
+  { id: 'b-adc', role: 'ADC', team: 'blue', x: 382, y: 416 },
+  { id: 'b-sup', role: 'SUP', team: 'blue', x: 352, y: 420 },
+  { id: 'r-top', role: 'TOP', team: 'red', x: 186, y: 148 },
+  { id: 'r-jg', role: 'JG', team: 'red', x: 352, y: 232 },
+  { id: 'r-mid', role: 'MID', team: 'red', x: 298, y: 262 },
+  { id: 'r-adc', role: 'ADC', team: 'red', x: 406, y: 386 },
+  { id: 'r-sup', role: 'SUP', team: 'red', x: 408, y: 356 },
 ];
 
 const TACTICAL_PRESETS: Record<
@@ -175,46 +177,46 @@ const TACTICAL_PRESETS: Record<
   dragon: {
     label: 'Setup Dragón',
     coords: {
-      'b-top': { x: 270, y: 340 },
-      'b-jg': { x: 360, y: 380 },
-      'b-mid': { x: 318, y: 335 },
-      'b-adc': { x: 342, y: 425 },
-      'b-sup': { x: 390, y: 412 },
-      'r-top': { x: 155, y: 110 },
-      'r-jg': { x: 400, y: 340 },
-      'r-mid': { x: 368, y: 315 },
-      'r-adc': { x: 428, y: 372 },
-      'r-sup': { x: 414, y: 330 },
+      'b-top': { x: 274, y: 326 },
+      'b-jg': { x: 338, y: 352 },
+      'b-mid': { x: 308, y: 320 },
+      'b-adc': { x: 326, y: 386 },
+      'b-sup': { x: 362, y: 376 },
+      'r-top': { x: 186, y: 152 },
+      'r-jg': { x: 368, y: 324 },
+      'r-mid': { x: 344, y: 304 },
+      'r-adc': { x: 388, y: 348 },
+      'r-sup': { x: 378, y: 314 },
     },
   },
   baron: {
     label: 'Setup Barón',
     coords: {
-      'b-top': { x: 150, y: 222 },
-      'b-jg': { x: 196, y: 185 },
-      'b-mid': { x: 232, y: 235 },
-      'b-adc': { x: 175, y: 250 },
-      'b-sup': { x: 240, y: 188 },
-      'r-top': { x: 222, y: 138 },
-      'r-jg': { x: 252, y: 155 },
-      'r-mid': { x: 278, y: 202 },
-      'r-adc': { x: 275, y: 142 },
-      'r-sup': { x: 260, y: 182 },
+      'b-top': { x: 188, y: 240 },
+      'b-jg': { x: 222, y: 214 },
+      'b-mid': { x: 248, y: 248 },
+      'b-adc': { x: 206, y: 260 },
+      'b-sup': { x: 254, y: 216 },
+      'r-top': { x: 240, y: 176 },
+      'r-jg': { x: 264, y: 190 },
+      'r-mid': { x: 282, y: 224 },
+      'r-adc': { x: 280, y: 180 },
+      'r-sup': { x: 270, y: 210 },
     },
   },
   invade: {
     label: 'Invade Lv1',
     coords: {
-      'b-top': { x: 295, y: 245 },
-      'b-jg': { x: 342, y: 278 },
-      'b-mid': { x: 312, y: 282 },
-      'b-adc': { x: 372, y: 322 },
-      'b-sup': { x: 352, y: 300 },
-      'r-top': { x: 212, y: 162 },
-      'r-jg': { x: 390, y: 268 },
-      'r-mid': { x: 328, y: 230 },
-      'r-adc': { x: 428, y: 345 },
-      'r-sup': { x: 405, y: 312 },
+      'b-top': { x: 290, y: 255 },
+      'b-jg': { x: 324, y: 278 },
+      'b-mid': { x: 302, y: 282 },
+      'b-adc': { x: 346, y: 312 },
+      'b-sup': { x: 332, y: 295 },
+      'r-top': { x: 230, y: 192 },
+      'r-jg': { x: 360, y: 272 },
+      'r-mid': { x: 314, y: 244 },
+      'r-adc': { x: 388, y: 328 },
+      'r-sup': { x: 372, y: 304 },
     },
   },
 };
@@ -269,8 +271,8 @@ const distToSegment = (
 
 const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') => {
   if (lane === 'TOP') {
-    const cx = team === 'blue' ? 114 : 156;
-    const cy = team === 'blue' ? 150 : 106;
+    const cx = team === 'blue' ? 158 : 186;
+    const cy = team === 'blue' ? 185 : 152;
     return [
       { type: 'melee' as const, x: cx + 6, y: cy - 8 },
       { type: 'melee' as const, x: cx - 6, y: cy - 12 },
@@ -280,8 +282,8 @@ const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') =
     ];
   }
   if (lane === 'BOT') {
-    const cx = team === 'blue' ? 408 : 446;
-    const cy = team === 'blue' ? 458 : 422;
+    const cx = team === 'blue' ? 378 : 406;
+    const cy = team === 'blue' ? 416 : 386;
     return [
       { type: 'melee' as const, x: cx + 10, y: cy - 6 },
       { type: 'melee' as const, x: cx + 10, y: cy + 6 },
@@ -290,8 +292,8 @@ const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') =
       { type: 'caster' as const, x: cx - 12, y: cy + 6 },
     ];
   }
-  const cx = team === 'blue' ? 254 : 306;
-  const cy = team === 'blue' ? 306 : 254;
+  const cx = team === 'blue' ? 262 : 298;
+  const cy = team === 'blue' ? 300 : 262;
   return [
     { type: 'melee' as const, x: cx - 10, y: cy - 10 },
     { type: 'melee' as const, x: cx + 10, y: cy + 10 },
@@ -304,12 +306,14 @@ const getWaveSpawnCoords = (team: 'blue' | 'red', lane: 'TOP' | 'MID' | 'BOT') =
 function ChampionTokenNode({
   token,
   isSelected,
+  is3D,
   draggable,
   onSelect,
   onDragEnd,
 }: {
   token: Token;
   isSelected: boolean;
+  is3D: boolean;
   draggable: boolean;
   onSelect: () => void;
   onDragEnd: (x: number, y: number) => void;
@@ -356,59 +360,73 @@ function ChampionTokenNode({
         if (!wasDragged.current) onSelect();
       }}
     >
+      {/* Sombra de elevación 3D */}
+      {is3D && (
+        <Circle
+          y={7}
+          radius={15}
+          fill="rgba(0,0,0,0.65)"
+          scaleY={0.55}
+        />
+      )}
+
       {avatar ? (
         <>
           <Group
+            y={is3D ? -3 : 0}
             clipFunc={(ctx) => {
-              ctx.arc(0, 0, 17, 0, Math.PI * 2, false);
+              ctx.arc(0, 0, 15, 0, Math.PI * 2, false);
             }}
           >
-            <KonvaImage image={avatar} x={-17} y={-17} width={34} height={34} />
+            <KonvaImage image={avatar} x={-15} y={-15} width={30} height={30} />
           </Group>
           <Circle
-            radius={17}
+            y={is3D ? -3 : 0}
+            radius={15}
             stroke={isSelected ? '#facc15' : teamColor}
-            strokeWidth={isSelected ? 3.5 : 2.8}
-            shadowBlur={10}
+            strokeWidth={isSelected ? 3.2 : 2.6}
+            shadowBlur={is3D ? 14 : 8}
             shadowColor="rgba(0,0,0,0.9)"
           />
           <Rect
-            x={-13}
-            y={12}
-            width={26}
-            height={11}
+            x={-12}
+            y={is3D ? 8 : 11}
+            width={24}
+            height={10}
             fill={teamColor}
             cornerRadius={4}
           />
           <Text
             text={token.role}
             fill="#ffffff"
-            fontSize={7.5}
+            fontSize={7}
             fontStyle="bold"
-            width={26}
-            offsetX={13}
-            y={14}
+            width={24}
+            offsetX={12}
+            y={is3D ? 9.5 : 12.5}
             align="center"
           />
         </>
       ) : (
         <>
           <Circle
-            radius={17}
+            y={is3D ? -3 : 0}
+            radius={15}
             fill={teamColor}
             stroke={isSelected ? '#facc15' : '#fafafa'}
-            strokeWidth={isSelected ? 3.5 : 2.2}
-            shadowBlur={10}
-            shadowColor="rgba(0,0,0,0.8)"
+            strokeWidth={isSelected ? 3.2 : 2}
+            shadowBlur={is3D ? 14 : 8}
+            shadowColor="rgba(0,0,0,0.85)"
           />
           <Text
+            y={is3D ? -3 : 0}
             text={token.championShort || token.role}
             fill="#ffffff"
-            fontSize={9}
+            fontSize={8.5}
             fontStyle="bold"
-            width={34}
-            offsetX={17}
-            offsetY={4.5}
+            width={30}
+            offsetX={15}
+            offsetY={4}
             align="center"
           />
         </>
@@ -425,17 +443,19 @@ export default function TacticalBoard() {
   const [showVision, setShowVision] = useState(true);
   const [showTurrets, setShowTurrets] = useState(true);
   const [showObjectives, setShowObjectives] = useState(true);
+  const [is3D, setIs3D] = useState(true);
 
   const [waveMenuTeam, setWaveMenuTeam] = useState<'blue' | 'red' | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Zoom y posición del mapa (controlados solo cuando se usa la Mano o Zoom)
-  const [zoom, setZoom] = useState(1);
+  // Zoom y posición del mapa
+  const [zoom, setZoom] = useState(1.15);
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
 
+  const boardRootRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<any>(null);
-  const [boardSize, setBoardSize] = useState(340);
+  const [boardSize, setBoardSize] = useState(380);
 
   // Keyframes
   const [keyframes, setKeyframes] = useState<Keyframe[]>(createInitialKeyframes);
@@ -498,16 +518,42 @@ export default function TacticalBoard() {
     };
   }, []);
 
+  // Sincronizar con el modo Fullscreen nativo del navegador
   useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (isFullscreen) setIsFullscreen(false);
         setWaveMenuTeam(null);
+        if (!document.fullscreenElement && isFullscreen) {
+          setIsFullscreen(false);
+        }
       }
     };
+    document.addEventListener('fullscreenchange', onFsChange);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isFullscreen]);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && boardRootRef.current?.requestFullscreen) {
+        await boardRootRef.current.requestFullscreen();
+        setIsFullscreen(true);
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      } else {
+        setIsFullscreen((prev) => !prev);
+      }
+    } catch {
+      setIsFullscreen((prev) => !prev);
+    }
+  };
 
   useEffect(() => {
     const el = containerRef.current;
@@ -516,10 +562,16 @@ export default function TacticalBoard() {
     const updateSize = () => {
       const { clientWidth, clientHeight } = el;
       const isMobile = window.innerWidth < 1024;
-      const padX = isMobile ? 16 : 136;
-      const padY = isMobile ? 16 : 104;
+      const padX = isMobile ? 16 : 120;
+      const padY = isMobile ? 16 : 84;
       const available = Math.min(clientWidth - padX, clientHeight - padY);
-      setBoardSize(Math.max(260, Math.min(available, 860)));
+      const nextSize = Math.max(260, Math.min(available, 1080));
+      setBoardSize(nextSize);
+      // Centrar vista si está en zoom inicial
+      if (zoom === 1.15) {
+        const offset = -(nextSize * 1.15 - nextSize) / 2;
+        setStagePos({ x: offset, y: offset });
+      }
     };
 
     updateSize();
@@ -530,7 +582,7 @@ export default function TacticalBoard() {
       observer.disconnect();
       window.removeEventListener('resize', updateSize);
     };
-  }, [isFullscreen, showPlaybook, selectedTokenId]);
+  }, [isFullscreen, showPlaybook, selectedTokenId, is3D]);
 
   useEffect(() => {
     const img = new window.Image();
@@ -566,7 +618,7 @@ export default function TacticalBoard() {
   };
 
   const applyZoom = (nextZoom: number) => {
-    const clamped = Math.max(0.8, Math.min(2.5, Number(nextZoom.toFixed(2))));
+    const clamped = Math.max(0.8, Math.min(2.6, Number(nextZoom.toFixed(2))));
     const center = boardSize / 2;
     const oldScale = baseScale * zoom;
     const newScale = baseScale * clamped;
@@ -590,8 +642,10 @@ export default function TacticalBoard() {
   };
 
   const resetView = () => {
-    setZoom(1);
-    setStagePos({ x: 0, y: 0 });
+    const defaultZoom = 1.15;
+    const offset = -(boardSize * defaultZoom - boardSize) / 2;
+    setZoom(defaultZoom);
+    setStagePos({ x: offset, y: offset });
   };
 
   const handleWheel = (e: any) => {
@@ -607,7 +661,7 @@ export default function TacticalBoard() {
     const direction = e.evt.deltaY > 0 ? -1 : 1;
     const nextZoom = Math.max(
       0.8,
-      Math.min(2.5, Number((direction > 0 ? zoom * scaleBy : zoom / scaleBy).toFixed(2)))
+      Math.min(2.6, Number((direction > 0 ? zoom * scaleBy : zoom / scaleBy).toFixed(2)))
     );
     const newScale = baseScale * nextZoom;
 
@@ -1166,9 +1220,10 @@ export default function TacticalBoard() {
 
   return (
     <div
+      ref={boardRootRef}
       translate="no"
-      className={`notranslate flex flex-col gap-2 sm:gap-3 overflow-hidden ${
-        isFullscreen ? 'fixed inset-0 z-50 bg-zinc-950 p-3 sm:p-4' : 'h-full'
+      className={`notranslate flex flex-col gap-2 sm:gap-2.5 overflow-hidden bg-zinc-950 ${
+        isFullscreen ? 'fixed inset-0 z-50 h-screen w-screen p-2.5 sm:p-3' : 'h-full'
       }`}
     >
       {/* Header Didáctico y Compacto */}
@@ -1179,10 +1234,10 @@ export default function TacticalBoard() {
           </div>
           <div>
             <h2 className="text-xs font-bold tracking-tight text-zinc-100 sm:text-sm">
-              Pizarra Táctica — Studio
+              Pizarra Táctica — Studio {is3D ? '3D' : '2D'}
             </h2>
             <p className="hidden text-[11px] text-zinc-400 sm:block">
-              Usa la Mano para mover el mapa · Borrador para quitar trazos · Rueda o +/- para zoom
+              Mano para mover el mapa · Borrador para quitar trazos · Rueda o +/- para zoom
             </p>
           </div>
         </div>
@@ -1205,6 +1260,19 @@ export default function TacticalBoard() {
 
         {/* Acciones de Archivo y Vista */}
         <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setIs3D(!is3D)}
+            className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+              is3D
+                ? 'border-amber-500/60 bg-amber-500/20 text-amber-300 shadow-lg shadow-amber-500/10'
+                : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:bg-zinc-800'
+            }`}
+            title="Alternar vista tridimensional 3D / 2D"
+          >
+            <Box className="h-3.5 w-3.5" />
+            <span>{is3D ? '3D' : '2D'}</span>
+          </button>
+
           <button
             onClick={() => {
               setSelectedTokenId(null);
@@ -1246,13 +1314,13 @@ export default function TacticalBoard() {
           </button>
 
           <button
-            onClick={() => setIsFullscreen(!isFullscreen)}
+            onClick={toggleFullscreen}
             className={`rounded-xl border p-1.5 transition ${
               isFullscreen
-                ? 'border-violet-500 bg-violet-600 text-white'
+                ? 'border-amber-500 bg-amber-500 text-zinc-950'
                 : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800'
             }`}
-            title={isFullscreen ? 'Salir de pantalla grande' : 'Pantalla completa'}
+            title={isFullscreen ? 'Salir de pantalla completa (Esc)' : 'Pantalla completa'}
           >
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
@@ -1384,14 +1452,14 @@ export default function TacticalBoard() {
         ))}
       </div>
 
-      {/* ZONA CENTRAL: Lienzo con Overflow Hidden + Docks Ordenados */}
+      {/* ZONA CENTRAL: Lienzo 3D/2D + Docks Ordenados sin Cortes */}
       <div className="relative flex min-h-0 flex-1 gap-3 overflow-hidden">
         <div
           ref={containerRef}
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.08)_0%,_rgba(9,9,11,0.97)_75%)] p-2 sm:p-3"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-zinc-800/80 bg-[radial-gradient(circle_at_center,_rgba(139,92,246,0.10)_0%,_rgba(9,9,11,0.98)_75%)] p-2 sm:p-3"
         >
-          {/* DOCK FLOTANTE IZQUIERDO (solo PC) */}
-          <div className="absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col items-center gap-1 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur-md lg:flex">
+          {/* DOCK FLOTANTE IZQUIERDO (solo PC, con scroll seguro para que nunca se corte) */}
+          <div className="absolute left-3 top-1/2 z-20 hidden max-h-[calc(100%-24px)] -translate-y-1/2 flex-col items-center gap-1 overflow-y-auto rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => setTool('select')}
               className={`rounded-xl p-1.5 transition ${
@@ -1526,255 +1594,272 @@ export default function TacticalBoard() {
             </button>
           </div>
 
-          {/* STAGE DEL MINIMAPA — ZOOM Y PAN INTERNO SIN DESBORDAR */}
+          {/* CONTENEDOR CON PERSPECTIVA 3D / 2D */}
           <div
-            className={`touch-none select-none overflow-hidden rounded-2xl border border-zinc-800/90 shadow-[0_0_50px_rgba(0,0,0,0.8)] ${
-              tool === 'pan'
-                ? 'cursor-grab active:cursor-grabbing'
-                : tool === 'eraser'
-                ? 'cursor-crosshair'
-                : ''
-            }`}
+            style={{
+              perspective: is3D ? '1150px' : 'none',
+            }}
+            className="flex items-center justify-center"
           >
-            <Stage
-              ref={stageRef}
-              width={boardSize}
-              height={boardSize}
-              scaleX={totalScale}
-              scaleY={totalScale}
-              x={stagePos.x}
-              y={stagePos.y}
-              draggable={tool === 'pan'}
-              onDragEnd={(e) => {
-                if (tool === 'pan' && e.target === e.target.getStage()) {
-                  setStagePos({ x: e.target.x(), y: e.target.y() });
-                }
+            <div
+              style={{
+                transform: is3D ? 'rotateX(28deg) scale(1.03)' : 'none',
+                transformStyle: 'preserve-3d',
+                transition: 'transform 350ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
-              onWheel={handleWheel}
-              onMouseDown={handlePointerDown}
-              onMouseMove={handlePointerMove}
-              onMouseUp={handlePointerUp}
-              onTouchStart={handlePointerDown}
-              onTouchMove={handlePointerMove}
-              onTouchEnd={handlePointerUp}
+              className={`touch-none select-none overflow-hidden rounded-2xl border ${
+                is3D
+                  ? 'border-violet-500/35 shadow-[0_28px_65px_-12px_rgba(0,0,0,0.95),0_0_40px_rgba(139,92,246,0.18)] ring-1 ring-white/10'
+                  : 'border-zinc-800/90 shadow-[0_0_50px_rgba(0,0,0,0.8)]'
+              } ${
+                tool === 'pan'
+                  ? 'cursor-grab active:cursor-grabbing'
+                  : tool === 'eraser'
+                  ? 'cursor-crosshair'
+                  : ''
+              }`}
             >
-              {/* Capa 1: Mapa */}
-              <Layer listening={false}>
-                {mapImage ? (
-                  <KonvaImage
-                    image={mapImage}
-                    width={LOGICAL_SIZE}
-                    height={LOGICAL_SIZE}
-                  />
-                ) : (
-                  <Rect width={LOGICAL_SIZE} height={LOGICAL_SIZE} fill="#0b1215" />
-                )}
-              </Layer>
+              <Stage
+                ref={stageRef}
+                width={boardSize}
+                height={boardSize}
+                scaleX={totalScale}
+                scaleY={totalScale}
+                x={stagePos.x}
+                y={stagePos.y}
+                draggable={tool === 'pan'}
+                onDragEnd={(e) => {
+                  if (tool === 'pan' && e.target === e.target.getStage()) {
+                    setStagePos({ x: e.target.x(), y: e.target.y() });
+                  }
+                }}
+                onWheel={handleWheel}
+                onMouseDown={handlePointerDown}
+                onMouseMove={handlePointerMove}
+                onMouseUp={handlePointerUp}
+                onTouchStart={handlePointerDown}
+                onTouchMove={handlePointerMove}
+                onTouchEnd={handlePointerUp}
+              >
+                {/* Capa 1: Mapa */}
+                <Layer listening={false}>
+                  {mapImage ? (
+                    <KonvaImage
+                      image={mapImage}
+                      width={LOGICAL_SIZE}
+                      height={LOGICAL_SIZE}
+                    />
+                  ) : (
+                    <Rect width={LOGICAL_SIZE} height={LOGICAL_SIZE} fill="#0b1215" />
+                  )}
+                </Layer>
 
-              {/* Capa 2: Torretas y Objetivos */}
-              <Layer listening={false}>
-                {showTurrets &&
-                  TURRET_ZONES.map((tz) => {
-                    const isBlue = tz.team === 'blue';
-                    return (
-                      <Group key={tz.id} x={tz.x} y={tz.y}>
+                {/* Capa 2: Torretas y Objetivos */}
+                <Layer listening={false}>
+                  {showTurrets &&
+                    TURRET_ZONES.map((tz) => {
+                      const isBlue = tz.team === 'blue';
+                      return (
+                        <Group key={tz.id} x={tz.x} y={tz.y}>
+                          <Circle
+                            radius={21}
+                            fill={isBlue ? 'rgba(59, 130, 246, 0.18)' : 'rgba(239, 68, 68, 0.18)'}
+                            stroke={isBlue ? 'rgba(96, 165, 250, 0.85)' : 'rgba(248, 113, 113, 0.85)'}
+                            strokeWidth={1.3}
+                            dash={[4, 4]}
+                          />
+                          <Circle
+                            radius={3.8}
+                            fill={isBlue ? '#60a5fa' : '#f87171'}
+                            stroke="#09090b"
+                            strokeWidth={1.4}
+                          />
+                        </Group>
+                      );
+                    })}
+
+                  {showObjectives &&
+                    OBJECTIVE_ZONES.map((obj) => (
+                      <Group key={obj.id} x={obj.x} y={obj.y}>
                         <Circle
-                          radius={24}
-                          fill={isBlue ? 'rgba(59, 130, 246, 0.18)' : 'rgba(239, 68, 68, 0.18)'}
-                          stroke={isBlue ? 'rgba(96, 165, 250, 0.85)' : 'rgba(248, 113, 113, 0.85)'}
-                          strokeWidth={1.3}
-                          dash={[5, 4]}
-                        />
-                        <Circle
-                          radius={4}
-                          fill={isBlue ? '#60a5fa' : '#f87171'}
-                          stroke="#09090b"
+                          radius={16}
+                          stroke={obj.color}
                           strokeWidth={1.5}
+                          dash={[4, 4]}
+                          opacity={0.85}
+                        />
+                        <Rect
+                          x={-34}
+                          y={18}
+                          width={68}
+                          height={12}
+                          fill="rgba(9,9,11,0.86)"
+                          cornerRadius={4}
+                        />
+                        <Text
+                          text={obj.label}
+                          fill={obj.color}
+                          fontSize={6.8}
+                          fontStyle="bold"
+                          width={68}
+                          offsetX={34}
+                          y={20.5}
+                          align="center"
+                        />
+                      </Group>
+                    ))}
+                </Layer>
+
+                {/* Capa 3: Trazos y Flechas */}
+                <Layer listening={false}>
+                  {currentFrame.lines.map((line, i) => (
+                    <Line
+                      key={i}
+                      points={line.points}
+                      stroke={line.color}
+                      strokeWidth={3.2}
+                      tension={0.4}
+                      lineCap="round"
+                      lineJoin="round"
+                    />
+                  ))}
+                  {(currentFrame.arrows || []).map((arrow) => (
+                    <Arrow
+                      key={arrow.id}
+                      points={arrow.points}
+                      stroke={arrow.color}
+                      fill={arrow.color}
+                      strokeWidth={3.2}
+                      pointerLength={10}
+                      pointerWidth={10}
+                      lineCap="round"
+                    />
+                  ))}
+                </Layer>
+
+                {/* Capa 4: Pings Tácticos */}
+                <Layer>
+                  {(currentFrame.pings || []).map((ping) => {
+                    const color =
+                      ping.type === 'attack'
+                        ? '#ef4444'
+                        : ping.type === 'danger'
+                        ? '#facc15'
+                        : '#38bdf8';
+                    const symbol =
+                      ping.type === 'attack' ? '⚔' : ping.type === 'danger' ? '!' : '➤';
+                    return (
+                      <Group
+                        key={ping.id}
+                        x={ping.x}
+                        y={ping.y}
+                        onDblClick={() => removePing(ping.id)}
+                        onDblTap={() => removePing(ping.id)}
+                      >
+                        <Circle radius={13} fill={`${color}33`} stroke={color} strokeWidth={2} />
+                        <Text
+                          text={symbol}
+                          fill="#ffffff"
+                          fontSize={11}
+                          fontStyle="bold"
+                          width={26}
+                          offsetX={13}
+                          offsetY={5.5}
+                          align="center"
                         />
                       </Group>
                     );
                   })}
+                </Layer>
 
-                {showObjectives &&
-                  OBJECTIVE_ZONES.map((obj) => (
-                    <Group key={obj.id} x={obj.x} y={obj.y}>
-                      <Circle
-                        radius={18}
-                        stroke={obj.color}
-                        strokeWidth={1.5}
-                        dash={[4, 4]}
-                        opacity={0.8}
-                      />
-                      <Rect
-                        x={-36}
-                        y={20}
-                        width={72}
-                        height={12}
-                        fill="rgba(9,9,11,0.85)"
-                        cornerRadius={4}
-                      />
-                      <Text
-                        text={obj.label}
-                        fill={obj.color}
-                        fontSize={7}
-                        fontStyle="bold"
-                        width={72}
-                        offsetX={36}
-                        y={22.5}
-                        align="center"
-                      />
-                    </Group>
-                  ))}
-              </Layer>
-
-              {/* Capa 3: Trazos y Flechas */}
-              <Layer listening={false}>
-                {currentFrame.lines.map((line, i) => (
-                  <Line
-                    key={i}
-                    points={line.points}
-                    stroke={line.color}
-                    strokeWidth={3.5}
-                    tension={0.4}
-                    lineCap="round"
-                    lineJoin="round"
-                  />
-                ))}
-                {(currentFrame.arrows || []).map((arrow) => (
-                  <Arrow
-                    key={arrow.id}
-                    points={arrow.points}
-                    stroke={arrow.color}
-                    fill={arrow.color}
-                    strokeWidth={3.5}
-                    pointerLength={11}
-                    pointerWidth={11}
-                    lineCap="round"
-                  />
-                ))}
-              </Layer>
-
-              {/* Capa 4: Pings Tácticos */}
-              <Layer>
-                {(currentFrame.pings || []).map((ping) => {
-                  const color =
-                    ping.type === 'attack'
-                      ? '#ef4444'
-                      : ping.type === 'danger'
-                      ? '#facc15'
-                      : '#38bdf8';
-                  const symbol =
-                    ping.type === 'attack' ? '⚔' : ping.type === 'danger' ? '!' : '➤';
-                  return (
-                    <Group
-                      key={ping.id}
-                      x={ping.x}
-                      y={ping.y}
-                      onDblClick={() => removePing(ping.id)}
-                      onDblTap={() => removePing(ping.id)}
-                    >
-                      <Circle radius={14} fill={`${color}33`} stroke={color} strokeWidth={2} />
-                      <Text
-                        text={symbol}
-                        fill="#ffffff"
-                        fontSize={12}
-                        fontStyle="bold"
-                        width={28}
-                        offsetX={14}
-                        offsetY={6}
-                        align="center"
-                      />
-                    </Group>
-                  );
-                })}
-              </Layer>
-
-              {/* Capa 5: Wards */}
-              <Layer>
-                {currentFrame.wards.map((ward) => {
-                  const visionRadius = ward.type === 'yellow' ? 32 : 28;
-                  return (
-                    <Group
-                      key={ward.id}
-                      x={ward.x}
-                      y={ward.y}
-                      draggable={tool === 'select' && !isPlaying}
-                      onDblClick={() => removeWard(ward.id)}
-                      onDblTap={() => removeWard(ward.id)}
-                      onDragEnd={(e) => handleWardDrag(ward.id, e.target.x(), e.target.y())}
-                    >
-                      {showVision && (
+                {/* Capa 5: Wards */}
+                <Layer>
+                  {currentFrame.wards.map((ward) => {
+                    const visionRadius = ward.type === 'yellow' ? 28 : 24;
+                    return (
+                      <Group
+                        key={ward.id}
+                        x={ward.x}
+                        y={ward.y}
+                        draggable={tool === 'select' && !isPlaying}
+                        onDblClick={() => removeWard(ward.id)}
+                        onDblTap={() => removeWard(ward.id)}
+                        onDragEnd={(e) => handleWardDrag(ward.id, e.target.x(), e.target.y())}
+                      >
+                        {showVision && (
+                          <Circle
+                            radius={visionRadius}
+                            fill={
+                              ward.type === 'yellow'
+                                ? 'rgba(250, 204, 21, 0.18)'
+                                : 'rgba(236, 72, 153, 0.20)'
+                            }
+                            stroke={
+                              ward.type === 'yellow'
+                                ? 'rgba(250, 204, 21, 0.7)'
+                                : 'rgba(236, 72, 153, 0.75)'
+                            }
+                            strokeWidth={1.3}
+                            dash={[3, 3]}
+                          />
+                        )}
                         <Circle
-                          radius={visionRadius}
-                          fill={
-                            ward.type === 'yellow'
-                              ? 'rgba(250, 204, 21, 0.18)'
-                              : 'rgba(236, 72, 153, 0.20)'
-                          }
-                          stroke={
-                            ward.type === 'yellow'
-                              ? 'rgba(250, 204, 21, 0.7)'
-                              : 'rgba(236, 72, 153, 0.75)'
-                          }
-                          strokeWidth={1.3}
-                          dash={[3, 3]}
+                          radius={5.5}
+                          fill={ward.type === 'yellow' ? '#facc15' : '#ec4899'}
+                          stroke="#09090b"
+                          strokeWidth={1.6}
                         />
-                      )}
-                      <Circle
-                        radius={6}
-                        fill={ward.type === 'yellow' ? '#facc15' : '#ec4899'}
-                        stroke="#09090b"
-                        strokeWidth={1.8}
-                      />
-                    </Group>
-                  );
-                })}
-              </Layer>
+                      </Group>
+                    );
+                  })}
+                </Layer>
 
-              {/* Capa 6: Oleadas de Súbditos */}
-              <Layer>
-                {displayMinions.map((m) => {
-                  const radius = m.type === 'cannon' ? 8 : m.type === 'melee' ? 6 : 5;
-                  const fill = m.team === 'blue' ? '#38bdf8' : '#f87171';
-                  const stroke = m.type === 'cannon' ? '#facc15' : '#09090b';
-                  return (
-                    <Group
-                      key={m.id}
-                      x={m.x}
-                      y={m.y}
+                {/* Capa 6: Oleadas de Súbditos */}
+                <Layer>
+                  {displayMinions.map((m) => {
+                    const radius = m.type === 'cannon' ? 7 : m.type === 'melee' ? 5.5 : 4.5;
+                    const fill = m.team === 'blue' ? '#38bdf8' : '#f87171';
+                    const stroke = m.type === 'cannon' ? '#facc15' : '#09090b';
+                    return (
+                      <Group
+                        key={m.id}
+                        x={m.x}
+                        y={m.y}
+                        draggable={tool === 'select' && !isPlaying}
+                        onDblClick={() => removeMinion(m.id)}
+                        onDblTap={() => removeMinion(m.id)}
+                        onDragEnd={(e) => handleMinionDrag(m.id, e.target.x(), e.target.y())}
+                      >
+                        <Circle
+                          radius={radius}
+                          fill={fill}
+                          stroke={stroke}
+                          strokeWidth={m.type === 'cannon' ? 1.8 : 1.3}
+                        />
+                      </Group>
+                    );
+                  })}
+                </Layer>
+
+                {/* Capa 7: Campeones */}
+                <Layer>
+                  {displayTokens.map((token) => (
+                    <ChampionTokenNode
+                      key={token.id}
+                      token={token}
+                      isSelected={selectedTokenId === token.id}
+                      is3D={is3D}
                       draggable={tool === 'select' && !isPlaying}
-                      onDblClick={() => removeMinion(m.id)}
-                      onDblTap={() => removeMinion(m.id)}
-                      onDragEnd={(e) => handleMinionDrag(m.id, e.target.x(), e.target.y())}
-                    >
-                      <Circle
-                        radius={radius}
-                        fill={fill}
-                        stroke={stroke}
-                        strokeWidth={m.type === 'cannon' ? 2 : 1.5}
-                      />
-                    </Group>
-                  );
-                })}
-              </Layer>
-
-              {/* Capa 7: Campeones */}
-              <Layer>
-                {displayTokens.map((token) => (
-                  <ChampionTokenNode
-                    key={token.id}
-                    token={token}
-                    isSelected={selectedTokenId === token.id}
-                    draggable={tool === 'select' && !isPlaying}
-                    onSelect={() => handleSelectToken(token)}
-                    onDragEnd={(x, y) => handleTokenDrag(token.id, x, y)}
-                  />
-                ))}
-              </Layer>
-            </Stage>
+                      onSelect={() => handleSelectToken(token)}
+                      onDragEnd={(x, y) => handleTokenDrag(token.id, x, y)}
+                    />
+                  ))}
+                </Layer>
+              </Stage>
+            </div>
           </div>
 
-          {/* DOCK FLOTANTE INFERIOR CENTRADO (solo PC, nunca choca con la izquierda ni la derecha) */}
+          {/* DOCK FLOTANTE INFERIOR CENTRADO (solo PC) */}
           <div className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-1.5 shadow-2xl backdrop-blur-md lg:flex">
             <button
               onClick={() => addWard('yellow')}
@@ -1885,7 +1970,7 @@ export default function TacticalBoard() {
             <button
               onClick={resetView}
               className="min-w-[44px] rounded-lg px-1.5 py-1 text-center font-mono text-[11px] font-semibold text-zinc-100 hover:bg-zinc-800"
-              title="Centrar y restablecer al 100%"
+              title="Centrar mapa"
             >
               {Math.round(zoom * 100)}%
             </button>
