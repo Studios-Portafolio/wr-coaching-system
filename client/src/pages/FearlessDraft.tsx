@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Search,
   RotateCcw,
@@ -17,8 +18,10 @@ import {
   BarChart2,
   Flame,
   RefreshCw,
+  Map as MapIcon,
 } from 'lucide-react';
 import { socket } from '../lib/socket';
+import { api } from '../services/api';
 import {
   WR_CHAMPIONS,
   getChampionIconUrl,
@@ -64,6 +67,7 @@ interface RosterPlayer {
   id: string;
   ign: string;
   role: LaneType;
+  status?: string;
   pool: RosterPoolEntry[];
 }
 
@@ -76,7 +80,7 @@ interface MetaTierEntry {
 
 const ROOM_ID = 'room:draft:main';
 const API_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
-const STORAGE_ROSTER_KEY = 'wr_hub_roster_v1';
+const DRAFT_TO_BOARD_KEY = 'wr_hub_draft_to_board';
 const TURN_SECONDS = 30;
 const LANE_TABS: Array<'ALL' | LaneType> = ['ALL', 'TOP', 'JG', 'MID', 'ADC', 'SUP'];
 const ROLE_LABELS = ['TOP', 'JG', 'MID', 'ADC', 'SUP'];
@@ -203,6 +207,7 @@ const analyzeComp = (picks: Array<string | null>) => {
 };
 
 export default function FearlessDraft() {
+  const navigate = useNavigate();
   const [draft, setDraft] = useState<DraftState>(createInitialDraftState);
   const [hoveredChampId, setHoveredChampId] = useState<string | null>(null);
   const [laneFilter, setLaneFilter] = useState<'ALL' | LaneType>('ALL');
@@ -210,8 +215,8 @@ export default function FearlessDraft() {
   const [onlyAsianMeta, setOnlyAsianMeta] = useState(false);
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
+  const [rosterPlayers, setRosterPlayers] = useState<RosterPlayer[]>([]);
 
-  // Pestaña activa en celular (en PC se muestran las 3 columnas)
   const [mobileTab, setMobileTab] = useState<'blue' | 'champs' | 'red'>('champs');
 
   const [timeLeft, setTimeLeft] = useState(TURN_SECONDS);
@@ -239,27 +244,29 @@ export default function FearlessDraft() {
 
   useEffect(() => {
     fetchAsianMeta();
+    api.roster
+      .getAll()
+      .then((res) => {
+        if (Array.isArray(res)) setRosterPlayers(res);
+      })
+      .catch(() => {});
   }, []);
 
+  // Pool real sincronizado con Supabase (respaldo local si el roster está vacío)
   const teamPoolMap = useMemo(() => {
     const map = new Map<string, { tier: string; owner: string }>();
-    try {
-      const raw = localStorage.getItem(STORAGE_ROSTER_KEY);
-      if (raw) {
-        const players: RosterPlayer[] = JSON.parse(raw);
-        players.forEach((p) => {
-          p.pool.forEach((entry) => {
-            const prev = map.get(entry.championId);
-            if (!prev || entry.tier === 'S-Tier') {
-              map.set(entry.championId, {
-                tier: entry.tier,
-                owner: `${p.ign} (${p.role})`,
-              });
-            }
+    rosterPlayers.forEach((p) => {
+      if (p.status === 'Manager') return;
+      (p.pool || []).forEach((entry) => {
+        const prev = map.get(entry.championId);
+        if (!prev || entry.tier === 'S-Tier') {
+          map.set(entry.championId, {
+            tier: entry.tier,
+            owner: `${p.ign} (${p.role})`,
           });
-        });
-      }
-    } catch {}
+        }
+      });
+    });
 
     if (map.size === 0) {
       DEFAULT_STARTER_POOL.forEach((item) => {
@@ -267,11 +274,13 @@ export default function FearlessDraft() {
       });
     }
     return map;
-  }, []);
+  }, [rosterPlayers]);
 
   const currentStep = DRAFT_SEQUENCE[draft.stepIndex] || null;
   const isDraftComplete = draft.stepIndex >= DRAFT_SEQUENCE.length;
   const maxGames = draft.seriesFormat === 'Bo3' ? 3 : 5;
+  const hasAnyPick =
+    draft.bluePicks.some(Boolean) || draft.redPicks.some(Boolean);
 
   const fearlessLockedIds = new Set<string>(
     draft.history.flatMap((g) => [...g.bluePicks, ...g.redPicks])
@@ -397,6 +406,19 @@ export default function FearlessDraft() {
     setTimeLeft(TURN_SECONDS);
     setTimerRunning(false);
     updateAndSync(next);
+  };
+
+  const sendToTacticalBoard = () => {
+    if (!hasAnyPick) return;
+    localStorage.setItem(
+      DRAFT_TO_BOARD_KEY,
+      JSON.stringify({
+        bluePicks: draft.bluePicks,
+        redPicks: draft.redPicks,
+        timestamp: Date.now(),
+      })
+    );
+    navigate('/');
   };
 
   const swapSides = () => {
@@ -557,6 +579,17 @@ export default function FearlessDraft() {
           </div>
 
           <div className="flex items-center gap-1 sm:gap-1.5">
+            {hasAnyPick && (
+              <button
+                onClick={sendToTacticalBoard}
+                className="flex items-center gap-1 rounded-lg bg-emerald-600/20 px-2 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/40 transition hover:bg-emerald-600/30"
+                title="Enviar campeones elegidos a la Pizarra Táctica"
+              >
+                <MapIcon className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">A Pizarra</span>
+              </button>
+            )}
+
             <button
               onClick={() => setTimerRunning(!timerRunning)}
               disabled={isDraftComplete}
@@ -657,7 +690,7 @@ export default function FearlessDraft() {
         </button>
       </div>
 
-      {/* Zona Principal: 1 columna por pestaña en móvil, 3 columnas en PC */}
+      {/* Zona Principal */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-[248px_1fr_248px]">
         {/* COLUMNA IZQUIERDA: LADO AZUL */}
         <div
@@ -773,7 +806,6 @@ export default function FearlessDraft() {
             mobileTab === 'champs' ? 'flex' : 'hidden'
           } min-h-0 flex-col gap-2.5 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/50 p-2.5 sm:p-3 lg:flex`}
         >
-          {/* Buscador + Filtros en una fila desplazable en móvil */}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <div className="relative flex-1 min-w-[140px]">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
@@ -814,6 +846,7 @@ export default function FearlessDraft() {
                     ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-300'
                     : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
                 }`}
+                title="Filtrar campeones del Roster en Supabase"
               >
                 <Star className="h-3 w-3" />
                 <span>Pool</span>
@@ -840,7 +873,6 @@ export default function FearlessDraft() {
             </div>
           </div>
 
-          {/* Grid de Campeones */}
           <div className="grid flex-1 content-start grid-cols-4 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-6 lg:grid-cols-7">
             {filteredChampions.length === 0 ? (
               <div className="col-span-full flex flex-col items-center justify-center py-12 text-center text-xs text-zinc-400">
@@ -883,7 +915,7 @@ export default function FearlessDraft() {
                       isFearlessLocked
                         ? `${champ.name} — Bloqueado por Fearless`
                         : `${champ.name}${metaInfo ? ` | Meta Asia: ${metaInfo.tier}` : ''}${
-                            poolInfo ? ` | Mi Pool: ${poolInfo.tier}` : ''
+                            poolInfo ? ` | Mi Pool: ${poolInfo.owner} (${poolInfo.tier})` : ''
                           }`
                     }
                   >
@@ -927,9 +959,13 @@ export default function FearlessDraft() {
           <div className="flex items-center justify-between gap-2 border-t border-zinc-800 pt-2">
             {isDraftComplete ? (
               <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-emerald-400">
-                  Mapa {draft.currentGame} completado.
-                </span>
+                <button
+                  onClick={sendToTacticalBoard}
+                  className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-500"
+                >
+                  <MapIcon className="h-3.5 w-3.5" />
+                  <span>Enviar a Pizarra</span>
+                </button>
                 {draft.currentGame < maxGames && (
                   <button
                     onClick={advanceToNextGame}

@@ -496,6 +496,42 @@ export default function TacticalBoard() {
   const baseScale = boardSize / LOGICAL_SIZE;
   const totalScale = baseScale * zoom;
 
+  const broadcast = (nextKeyframes: Keyframe[], nextIndex: number) => {
+    socket.emit('board:update', {
+      roomId: ROOM_ID,
+      state: { keyframes: nextKeyframes, activeIndex: nextIndex },
+    });
+  };
+
+  // Importar automáticamente los campeones enviados desde Draft Fearless
+  useEffect(() => {
+    const raw = localStorage.getItem('wr_hub_draft_to_board');
+    if (!raw) return;
+    localStorage.removeItem('wr_hub_draft_to_board');
+    try {
+      const { bluePicks = [], redPicks = [] } = JSON.parse(raw);
+      const blueIds = ['b-top', 'b-jg', 'b-mid', 'b-adc', 'b-sup'];
+      const redIds = ['r-top', 'r-jg', 'r-mid', 'r-adc', 'r-sup'];
+
+      const mappedTokens = INITIAL_TOKENS.map((t) => {
+        const bIdx = blueIds.indexOf(t.id);
+        const rIdx = redIds.indexOf(t.id);
+        const champId = bIdx >= 0 ? bluePicks[bIdx] : rIdx >= 0 ? redPicks[rIdx] : null;
+        const champ = champId ? WR_CHAMPIONS.find((c) => c.id === champId) : undefined;
+        return champ
+          ? { ...t, championId: champ.id, championName: champ.name, championShort: champ.short }
+          : t;
+      });
+
+      const nextFrames: Keyframe[] = [
+        { ...createInitialKeyframes()[0], tokens: mappedTokens },
+      ];
+      setKeyframes(nextFrames);
+      setActiveIndex(0);
+      broadcast(nextFrames, 0);
+    } catch {}
+  }, []);
+
   useEffect(() => {
     let active = true;
     const loadPlays = async () => {
@@ -598,13 +634,6 @@ export default function TacticalBoard() {
       socket.off('board:sync');
     };
   }, []);
-
-  const broadcast = (nextKeyframes: Keyframe[], nextIndex: number) => {
-    socket.emit('board:update', {
-      roomId: ROOM_ID,
-      state: { keyframes: nextKeyframes, activeIndex: nextIndex },
-    });
-  };
 
   const updateCurrentFrame = (updater: (frame: Keyframe) => Keyframe) => {
     const next = keyframes.map((kf, idx) => (idx === activeIndex ? updater(kf) : kf));
