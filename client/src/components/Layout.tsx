@@ -20,6 +20,21 @@ import { socket } from '../lib/socket';
 
 type ThemeId = 'hextech' | 'worlds' | 'titanium';
 
+interface ClubBranding {
+  clubName: string;
+  clubSubtitle: string;
+  logoUrl: string;
+}
+
+const FETCH_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:4000';
+const BRANDING_KEY = 'wr_hub_branding';
+
+const DEFAULT_BRANDING: ClubBranding = {
+  clubName: 'WR ESPORTS',
+  clubSubtitle: 'COACHING OS',
+  logoUrl: '',
+};
+
 const THEMES: Array<{ id: ThemeId; name: string; dot: string; ring: string }> = [
   { id: 'hextech', name: 'Hextech', dot: '#f59e0b', ring: 'rgba(245,158,11,0.55)' },
   { id: 'worlds', name: 'Worlds', dot: '#0ea5e9', ring: 'rgba(14,165,233,0.55)' },
@@ -80,6 +95,14 @@ export default function Layout() {
     return saved && ['hextech', 'worlds', 'titanium'].includes(saved) ? saved : 'hextech';
   });
 
+  const [branding, setBranding] = useState<ClubBranding>(() => {
+    try {
+      const saved = localStorage.getItem(BRANDING_KEY);
+      if (saved) return { ...DEFAULT_BRANDING, ...JSON.parse(saved) };
+    } catch {}
+    return DEFAULT_BRANDING;
+  });
+
   const [collapsed, setCollapsed] = useState(false);
   const [clock, setClock] = useState(format24h);
   const [onlineCount, setOnlineCount] = useState(1);
@@ -109,6 +132,40 @@ export default function Layout() {
   useEffect(() => {
     const interval = setInterval(() => setClock(format24h()), 15000);
     return () => clearInterval(interval);
+  }, []);
+
+  // Sincronización de Branding (API + evento local + Socket.io en vivo)
+  useEffect(() => {
+    const applyBranding = (incoming: any) => {
+      if (!incoming) return;
+      const next: ClubBranding = {
+        clubName: incoming.clubName || DEFAULT_BRANDING.clubName,
+        clubSubtitle: incoming.clubSubtitle || DEFAULT_BRANDING.clubSubtitle,
+        logoUrl: incoming.logoUrl || '',
+      };
+      setBranding(next);
+      localStorage.setItem(BRANDING_KEY, JSON.stringify(next));
+    };
+
+    fetch(`${FETCH_BASE_URL}/api/branding`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.clubName) applyBranding(data);
+      })
+      .catch(() => {});
+
+    const onLocalBranding = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail) applyBranding(detail);
+    };
+
+    window.addEventListener('wr:branding-updated', onLocalBranding);
+    socket.on('branding:updated', applyBranding);
+
+    return () => {
+      window.removeEventListener('wr:branding-updated', onLocalBranding);
+      socket.off('branding:updated', applyBranding);
+    };
   }, []);
 
   useEffect(() => {
@@ -162,18 +219,26 @@ export default function Layout() {
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border shadow-sm"
+            className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border shadow-sm"
             style={{
               background: 'linear-gradient(135deg, var(--accent-soft), rgba(255,255,255,0.03))',
               borderColor: 'var(--border-accent)',
               color: 'var(--accent-text)',
             }}
           >
-            <Shield className="h-4 w-4" />
+            {branding.logoUrl ? (
+              <img
+                src={branding.logoUrl}
+                alt={branding.clubName}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <Shield className="h-4 w-4" />
+            )}
           </div>
           <div className="min-w-0">
             <h1 className="truncate text-xs font-extrabold tracking-tight text-white">
-              WR ESPORTS
+              {branding.clubName}
             </h1>
             <p className="flex items-center gap-1.5 text-[10px] font-medium text-slate-400">
               <span
@@ -203,7 +268,7 @@ export default function Layout() {
             <button
               onClick={openAdminPanel}
               className="flex h-7 w-7 items-center justify-center rounded-full border border-amber-500/35 bg-amber-500/15 text-amber-300"
-              title="Panel de Accesos (Admin)"
+              title="Panel Admin (Accesos y Branding)"
             >
               <Crown className="h-3.5 w-3.5" />
             </button>
@@ -219,7 +284,7 @@ export default function Layout() {
         </div>
       </header>
 
-      {/* SIDEBAR PC (Minimalista, limpio y colapsable) */}
+      {/* SIDEBAR PC */}
       <aside
         className={`relative hidden shrink-0 flex-col justify-between border-r border-white/[0.06] backdrop-blur-2xl transition-all duration-300 lg:flex ${
           collapsed ? 'w-[74px] px-2.5 py-3.5' : 'w-[244px] px-3.5 py-4'
@@ -229,7 +294,6 @@ export default function Layout() {
             'linear-gradient(180deg, color-mix(in srgb, var(--bg-surface) 92%, transparent) 0%, rgba(9,9,11,0.96) 100%)',
         }}
       >
-        {/* Top: Marca + Navegación */}
         <div>
           <div
             className={`mb-6 flex items-center ${
@@ -238,7 +302,7 @@ export default function Layout() {
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <div
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border shadow-lg"
+                className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border shadow-lg"
                 style={{
                   background:
                     'linear-gradient(135deg, var(--accent-soft), rgba(255,255,255,0.02))',
@@ -247,15 +311,23 @@ export default function Layout() {
                   boxShadow: '0 8px 24px -8px var(--border-accent)',
                 }}
               >
-                <Shield className="h-4 w-4" />
+                {branding.logoUrl ? (
+                  <img
+                    src={branding.logoUrl}
+                    alt={branding.clubName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <Shield className="h-4 w-4" />
+                )}
               </div>
               {!collapsed && (
                 <div className="min-w-0">
                   <h1 className="truncate text-[13px] font-extrabold tracking-tight text-white">
-                    WR ESPORTS
+                    {branding.clubName}
                   </h1>
                   <p className="truncate text-[10px] font-semibold tracking-wider text-slate-400">
-                    COACHING OS
+                    {branding.clubSubtitle}
                   </p>
                 </div>
               )}
@@ -363,7 +435,9 @@ export default function Layout() {
         <div className="border-t border-white/[0.06] pt-3">
           <div
             className={`flex items-center ${
-              collapsed ? 'flex-col gap-2' : 'justify-between gap-2 rounded-xl bg-white/[0.025] p-2'
+              collapsed
+                ? 'flex-col gap-2'
+                : 'justify-between gap-2 rounded-xl bg-white/[0.025] p-2'
             }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
@@ -396,7 +470,7 @@ export default function Layout() {
                 <button
                   onClick={openAdminPanel}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 transition hover:bg-amber-500/20"
-                  title="Panel de Accesos (Admin)"
+                  title="Panel Admin (Accesos y Branding)"
                 >
                   <Crown className="h-3.5 w-3.5" />
                 </button>
@@ -415,16 +489,14 @@ export default function Layout() {
 
       {/* COLUMNA DERECHA: TOPBAR GLOBAL + CONTENIDO */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {/* TOPBAR GLOBAL PC */}
         <header
           className="hidden h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-5 backdrop-blur-2xl lg:flex"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--bg-surface) 65%, transparent)',
           }}
         >
-          {/* Breadcrumb del módulo */}
           <div className="flex items-center gap-2 text-xs">
-            <span className="font-semibold text-slate-500">WR Esports</span>
+            <span className="font-semibold text-slate-500">{branding.clubName}</span>
             <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
             <div className="flex items-center gap-2">
               <CurrentIcon
@@ -438,9 +510,7 @@ export default function Layout() {
             </span>
           </div>
 
-          {/* Controles derechos: Temas + Estado en vivo + Reloj */}
           <div className="flex items-center gap-2.5">
-            {/* Selector de tema minimalista */}
             <div className="flex items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.03] p-1">
               {THEMES.map((t) => {
                 const active = theme === t.id;
@@ -470,7 +540,6 @@ export default function Layout() {
 
             <div className="h-4 w-px bg-white/[0.08]" />
 
-            {/* Estado en vivo */}
             <div
               className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
                 socketConnected
@@ -488,7 +557,6 @@ export default function Layout() {
               </span>
             </div>
 
-            {/* Reloj */}
             <div className="flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-300">
               <Clock className="h-3 w-3 text-slate-500" />
               <span>{clock}</span>
@@ -496,7 +564,6 @@ export default function Layout() {
           </div>
         </header>
 
-        {/* ÁREA PRINCIPAL */}
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-3 lg:overflow-hidden lg:p-3.5">
           <Outlet />
         </main>
