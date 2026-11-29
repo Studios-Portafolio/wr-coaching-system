@@ -111,7 +111,7 @@ export default function AuthGate({ children }: AuthGateProps) {
 
   if (checking) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 text-zinc-300">
+      <div className="flex h-[100dvh] w-screen items-center justify-center bg-zinc-950 text-zinc-300">
         <div className="flex items-center gap-2.5 text-sm">
           <Loader2 className="h-5 w-5 animate-spin text-violet-400" />
           <span>Verificando acceso mensual...</span>
@@ -127,17 +127,17 @@ export default function AuthGate({ children }: AuthGateProps) {
         <button
           onClick={handleLogout}
           title="Cerrar sesión"
-          className="fixed bottom-4 right-4 z-50 flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-[11px] font-semibold text-zinc-400 shadow-lg backdrop-blur transition hover:border-red-500/40 hover:text-red-300"
+          className="fixed bottom-[76px] right-3 z-40 flex items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-900/90 p-2 text-[11px] font-semibold text-zinc-400 shadow-lg backdrop-blur-md transition hover:border-red-500/40 hover:text-red-300 lg:bottom-4 lg:right-4 lg:px-3 lg:py-1.5"
         >
           <LogOut className="h-3.5 w-3.5" />
-          <span>Salir</span>
+          <span className="hidden lg:inline">Salir</span>
         </button>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-zinc-950 p-4 text-zinc-100">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center bg-zinc-950 p-4 text-zinc-100">
       <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 shadow-2xl backdrop-blur">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-600/20 text-violet-400 ring-1 ring-violet-500/40">

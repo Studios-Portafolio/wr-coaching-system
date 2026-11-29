@@ -211,10 +211,12 @@ export default function FearlessDraft() {
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
 
+  // Pestaña activa en celular (en PC se muestran las 3 columnas)
+  const [mobileTab, setMobileTab] = useState<'blue' | 'champs' | 'red'>('champs');
+
   const [timeLeft, setTimeLeft] = useState(TURN_SECONDS);
   const [timerRunning, setTimerRunning] = useState(false);
 
-  // Meta Asiático automático desde el backend
   const [asianTiers, setAsianTiers] = useState<Record<string, MetaTierEntry>>({});
   const [metaSource, setMetaSource] = useState('Cargando meta...');
   const [loadingMeta, setLoadingMeta] = useState(false);
@@ -239,7 +241,6 @@ export default function FearlessDraft() {
     fetchAsianMeta();
   }, []);
 
-  // Pool del equipo (si aún no ha visitado Plantilla, carga el pool base)
   const teamPoolMap = useMemo(() => {
     const map = new Map<string, { tier: string; owner: string }>();
     try {
@@ -488,56 +489,58 @@ export default function FearlessDraft() {
   });
 
   return (
-    <div translate="no" className="notranslate flex h-full flex-col gap-3 overflow-hidden">
-      {/* Barra Superior */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-2.5">
-        <div className="flex items-center gap-3">
+    <div translate="no" className="notranslate flex h-full flex-col gap-2 sm:gap-3 overflow-hidden">
+      {/* Barra Superior Responsive */}
+      <div className="flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-start lg:gap-3">
           <div className="flex items-center gap-2">
-            <Swords className="h-4 w-4 text-violet-400" />
-            <h2 className="text-sm font-bold text-zinc-100">Draft Fearless Pro</h2>
+            <Swords className="h-4 w-4 shrink-0 text-violet-400" />
+            <h2 className="text-xs font-bold text-zinc-100 sm:text-sm">Draft Fearless Pro</h2>
           </div>
 
-          <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
-            {(['Bo3', 'Bo5'] as const).map((fmt) => (
-              <button
-                key={fmt}
-                onClick={() => updateAndSync({ ...draft, seriesFormat: fmt })}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                  draft.seriesFormat === fmt
-                    ? 'bg-violet-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {fmt}
-              </button>
-            ))}
-          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+              {(['Bo3', 'Bo5'] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  onClick={() => updateAndSync({ ...draft, seriesFormat: fmt })}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition sm:px-2.5 sm:py-1 sm:text-xs ${
+                    draft.seriesFormat === fmt
+                      ? 'bg-violet-600 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {fmt}
+                </button>
+              ))}
+            </div>
 
-          <span className="rounded-lg bg-zinc-800 px-2.5 py-1 font-mono text-xs font-bold text-zinc-200">
-            Mapa {draft.currentGame} / {maxGames}
-          </span>
-
-          <button
-            onClick={() => fetchAsianMeta(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700"
-            title="Actualizar Tiers del Meta Asiático desde API oficial"
-          >
-            <RefreshCw className={`h-3 w-3 text-violet-400 ${loadingMeta ? 'animate-spin' : ''}`} />
-            <span>{metaSource}</span>
-          </button>
-
-          {fearlessLockedIds.size > 0 && (
-            <span className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300">
-              <Lock className="h-3 w-3" />
-              {fearlessLockedIds.size} bloqueados
+            <span className="rounded-lg bg-zinc-800 px-2 py-1 font-mono text-[11px] font-bold text-zinc-200 sm:px-2.5 sm:text-xs">
+              M{draft.currentGame}/{maxGames}
             </span>
-          )}
+
+            <button
+              onClick={() => fetchAsianMeta(true)}
+              className="hidden items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 sm:flex"
+              title="Actualizar Tiers del Meta Asiático"
+            >
+              <RefreshCw className={`h-3 w-3 text-violet-400 ${loadingMeta ? 'animate-spin' : ''}`} />
+              <span>{metaSource}</span>
+            </button>
+
+            {fearlessLockedIds.size > 0 && (
+              <span className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-300">
+                <Lock className="h-3 w-3" />
+                {fearlessLockedIds.size}
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Estado del Turno + Acciones */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Turno + Controles */}
+        <div className="flex items-center justify-between gap-1.5 sm:justify-end sm:gap-2">
           <div
-            className={`flex items-center gap-2 rounded-xl border px-3 py-1 text-xs font-bold uppercase tracking-wide ${
+            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide sm:px-3 sm:text-xs ${
               isDraftComplete
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                 : currentStep?.team === 'blue'
@@ -545,74 +548,123 @@ export default function FearlessDraft() {
                 : 'border-red-500/40 bg-red-500/15 text-red-300'
             }`}
           >
-            <span>{isDraftComplete ? 'Draft Finalizado' : currentStep?.label}</span>
+            <span className="truncate">{isDraftComplete ? 'Finalizado' : currentStep?.label}</span>
             {!isDraftComplete && (
-              <span className="ml-1 rounded bg-zinc-950/80 px-1.5 py-0.5 font-mono text-zinc-100">
+              <span className="rounded bg-zinc-950/80 px-1.5 py-0.5 font-mono text-zinc-100">
                 {timeLeft}s
               </span>
             )}
           </div>
 
-          <button
-            onClick={() => setTimerRunning(!timerRunning)}
-            disabled={isDraftComplete}
-            className="rounded-lg bg-zinc-800 p-1.5 text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
-            title={timerRunning ? 'Pausar temporizador' : 'Iniciar temporizador'}
-          >
-            {timerRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-          </button>
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            <button
+              onClick={() => setTimerRunning(!timerRunning)}
+              disabled={isDraftComplete}
+              className="rounded-lg bg-zinc-800 p-1.5 text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+              title={timerRunning ? 'Pausar temporizador' : 'Iniciar temporizador'}
+            >
+              {timerRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            </button>
 
-          <button
-            onClick={copySummaryToDiscord}
-            className="flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
-            title="Copiar resumen del draft para Discord"
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-violet-400" />
-            )}
-            <span>{copied ? 'Copiado' : 'Discord'}</span>
-          </button>
+            <button
+              onClick={copySummaryToDiscord}
+              className="flex items-center gap-1 rounded-lg bg-zinc-800 px-2 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              title="Copiar resumen para Discord"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-violet-400" />
+              )}
+              <span className="hidden sm:inline">{copied ? 'Copiado' : 'Discord'}</span>
+            </button>
 
-          <button
-            onClick={swapSides}
-            className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
-            title="Intercambiar lados (Azul / Rojo)"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-          </button>
+            <button
+              onClick={swapSides}
+              className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700"
+              title="Intercambiar lados"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+            </button>
 
-          <button
-            onClick={undoLastStep}
-            disabled={draft.stepIndex === 0}
-            className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
-            title="Deshacer último pick/ban"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
+            <button
+              onClick={undoLastStep}
+              disabled={draft.stepIndex === 0}
+              className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
+              title="Deshacer último paso"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
 
-          <button
-            onClick={resetCurrentGame}
-            className="rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700"
-          >
-            Reiniciar Mapa
-          </button>
+            <button
+              onClick={resetCurrentGame}
+              className="hidden rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 sm:block"
+            >
+              Reiniciar Mapa
+            </button>
 
-          <button
-            onClick={resetSeries}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
-            title="Reiniciar toda la serie"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </button>
+            <button
+              onClick={resetSeries}
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
+              title="Reiniciar serie"
+            >
+              <RotateCcw className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Zona Principal */}
-      <div className="grid min-h-0 flex-1 grid-cols-[248px_1fr_248px] gap-3 overflow-hidden">
+      {/* SELECTOR DE PESTAÑAS SOLO EN CELULAR (< lg) */}
+      <div className="grid shrink-0 grid-cols-3 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-1 lg:hidden">
+        <button
+          onClick={() => setMobileTab('blue')}
+          className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition ${
+            mobileTab === 'blue'
+              ? 'bg-blue-600 text-white shadow'
+              : 'text-blue-400 hover:bg-zinc-800'
+          }`}
+        >
+          <span>Azul</span>
+          <span className="rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
+            {blueStats.count}/5
+          </span>
+        </button>
+
+        <button
+          onClick={() => setMobileTab('champs')}
+          className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition ${
+            mobileTab === 'champs'
+              ? 'bg-violet-600 text-white shadow'
+              : 'text-zinc-300 hover:bg-zinc-800'
+          }`}
+        >
+          <Swords className="h-3.5 w-3.5" />
+          <span>Campeones</span>
+        </button>
+
+        <button
+          onClick={() => setMobileTab('red')}
+          className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition ${
+            mobileTab === 'red'
+              ? 'bg-red-600 text-white shadow'
+              : 'text-red-400 hover:bg-zinc-800'
+          }`}
+        >
+          <span>Rojo</span>
+          <span className="rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
+            {redStats.count}/5
+          </span>
+        </button>
+      </div>
+
+      {/* Zona Principal: 1 columna por pestaña en móvil, 3 columnas en PC */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-[248px_1fr_248px]">
         {/* COLUMNA IZQUIERDA: LADO AZUL */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-blue-500/20 bg-zinc-900/60 p-3">
+        <div
+          className={`${
+            mobileTab === 'blue' ? 'flex' : 'hidden'
+          } min-h-0 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-blue-500/20 bg-zinc-900/60 p-3 lg:flex`}
+        >
           <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
             <input
               value={draft.blueTeamName}
@@ -671,7 +723,7 @@ export default function FearlessDraft() {
               return (
                 <div
                   key={`bp-${idx}`}
-                  className={`flex flex-1 items-center gap-2.5 rounded-xl border px-2.5 transition ${
+                  className={`flex min-h-[54px] flex-1 items-center gap-2.5 rounded-xl border px-2.5 transition ${
                     isActive
                       ? 'border-blue-400 bg-blue-600/15 ring-1 ring-blue-500/40'
                       : 'border-zinc-800/80 bg-zinc-950/70'
@@ -715,10 +767,15 @@ export default function FearlessDraft() {
           </div>
         </div>
 
-        {/* COLUMNA CENTRAL: SELECTOR CON TIERS ASIÁTICAS */}
-        <div className="flex min-h-0 flex-col gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[160px]">
+        {/* COLUMNA CENTRAL: SELECTOR DE CAMPEONES */}
+        <div
+          className={`${
+            mobileTab === 'champs' ? 'flex' : 'hidden'
+          } min-h-0 flex-col gap-2.5 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/50 p-2.5 sm:p-3 lg:flex`}
+        >
+          {/* Buscador + Filtros en una fila desplazable en móvil */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="relative flex-1 min-w-[140px]">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
               <input
                 type="text"
@@ -737,53 +794,54 @@ export default function FearlessDraft() {
               )}
             </div>
 
-            <button
-              onClick={() => setOnlyAsianMeta(!onlyAsianMeta)}
-              className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                onlyAsianMeta
-                  ? 'border-amber-400/70 bg-amber-500/20 text-amber-300'
-                  : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
-              }`}
-              title="Mostrar solo prioridades S+ y S del Meta Asiático"
-            >
-              <Flame className="h-3 w-3" />
-              <span>Meta S+/S</span>
-            </button>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+              <button
+                onClick={() => setOnlyAsianMeta(!onlyAsianMeta)}
+                className={`flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                  onlyAsianMeta
+                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-300'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Flame className="h-3 w-3" />
+                <span>S+/S</span>
+              </button>
 
-            <button
-              onClick={() => setOnlyMyPool(!onlyMyPool)}
-              className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                onlyMyPool
-                  ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-300'
-                  : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
-              }`}
-              title="Filtrar solo campeones de tu Plantilla & Pool"
-            >
-              <Star className="h-3 w-3" />
-              <span>Mi Pool</span>
-            </button>
+              <button
+                onClick={() => setOnlyMyPool(!onlyMyPool)}
+                className={`flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                  onlyMyPool
+                    ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-300'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Star className="h-3 w-3" />
+                <span>Pool</span>
+              </button>
 
-            <div className="flex gap-1">
-              {LANE_TABS.map((lane) => (
-                <button
-                  key={lane}
-                  onClick={() => {
-                    setLaneFilter(lane);
-                    setSearch('');
-                  }}
-                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                    laneFilter === lane && !search
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-zinc-950 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-                  }`}
-                >
-                  {lane === 'ALL' ? 'Todos' : lane}
-                </button>
-              ))}
+              <div className="flex shrink-0 gap-1">
+                {LANE_TABS.map((lane) => (
+                  <button
+                    key={lane}
+                    onClick={() => {
+                      setLaneFilter(lane);
+                      setSearch('');
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      laneFilter === lane && !search
+                        ? 'bg-violet-600 text-white'
+                        : 'bg-zinc-950 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                    }`}
+                  >
+                    {lane === 'ALL' ? 'Todos' : lane}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div className="grid flex-1 content-start grid-cols-5 gap-2 overflow-y-auto pr-1 sm:grid-cols-6 lg:grid-cols-7">
+          {/* Grid de Campeones */}
+          <div className="grid flex-1 content-start grid-cols-4 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-6 lg:grid-cols-7">
             {filteredChampions.length === 0 ? (
               <div className="col-span-full flex flex-col items-center justify-center py-12 text-center text-xs text-zinc-400">
                 <p>No hay campeones con estos filtros.</p>
@@ -824,16 +882,12 @@ export default function FearlessDraft() {
                     title={
                       isFearlessLocked
                         ? `${champ.name} — Bloqueado por Fearless`
-                        : `${champ.name}${
-                            metaInfo
-                              ? ` | Meta Asia: ${metaInfo.tier}${
-                                  metaInfo.winRate ? ` (${metaInfo.winRate}% WR)` : ''
-                                }${metaInfo.banRate ? ` · ${metaInfo.banRate}% Ban` : ''}`
-                              : ''
-                          }${poolInfo ? ` | Mi Pool: ${poolInfo.tier}` : ''}`
+                        : `${champ.name}${metaInfo ? ` | Meta Asia: ${metaInfo.tier}` : ''}${
+                            poolInfo ? ` | Mi Pool: ${poolInfo.tier}` : ''
+                          }`
                     }
                   >
-                    <div className="relative h-11 w-11 overflow-hidden rounded-lg">
+                    <div className="relative h-12 w-12 overflow-hidden rounded-lg sm:h-11 sm:w-11">
                       <img
                         src={getChampionIconUrl(champ.id)}
                         alt={champ.name}
@@ -845,7 +899,6 @@ export default function FearlessDraft() {
                           <Lock className="h-4 w-4 text-amber-400" />
                         </div>
                       )}
-                      {/* Badge Tier Asiático (esquina superior izquierda) */}
                       {!isDisabled && metaInfo && (
                         <span
                           className={`absolute left-0.5 top-0.5 rounded px-1 py-[1px] font-mono text-[8px] font-extrabold leading-none shadow ${
@@ -855,11 +908,8 @@ export default function FearlessDraft() {
                           {metaInfo.tier}
                         </span>
                       )}
-                      {/* Estrella Mi Pool (esquina superior derecha) */}
                       {!isDisabled && poolInfo && (
-                        <span
-                          className="absolute right-0.5 top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-zinc-950 shadow"
-                        >
+                        <span className="absolute right-0.5 top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-zinc-950 shadow">
                           <Star className="h-2 w-2 fill-current" />
                         </span>
                       )}
@@ -873,33 +923,34 @@ export default function FearlessDraft() {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-zinc-800 pt-2.5">
+          {/* Barra Inferior de Confirmación */}
+          <div className="flex items-center justify-between gap-2 border-t border-zinc-800 pt-2">
             {isDraftComplete ? (
-              <div className="flex w-full items-center justify-between">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-emerald-400">
-                  Mapa {draft.currentGame} completado. Los 10 picks quedarán bloqueados en Fearless.
+                  Mapa {draft.currentGame} completado.
                 </span>
                 {draft.currentGame < maxGames && (
                   <button
                     onClick={advanceToNextGame}
-                    className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-violet-500"
+                    className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-violet-500"
                   >
-                    <span>Siguiente Mapa (Mapa {draft.currentGame + 1})</span>
+                    <span>Siguiente Mapa (M{draft.currentGame + 1})</span>
                     <ChevronRight className="h-4 w-4" />
                   </button>
                 )}
               </div>
             ) : (
               <>
-                <span className="text-xs text-zinc-400">
+                <span className="truncate text-xs text-zinc-400">
                   {hoveredChampId
-                    ? `Seleccionado: ${getChampById(hoveredChampId)?.name}`
-                    : 'Ordenado automáticamente por Meta Asiático (S+ → S → A)'}
+                    ? `Elegido: ${getChampById(hoveredChampId)?.name}`
+                    : 'Toca un campeón para seleccionar'}
                 </span>
                 <button
                   onClick={() => lockChampion()}
                   disabled={!hoveredChampId}
-                  className={`flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  className={`flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-40 sm:px-5 ${
                     currentStep?.type === 'ban'
                       ? 'bg-red-600 hover:bg-red-500'
                       : currentStep?.team === 'blue'
@@ -918,7 +969,11 @@ export default function FearlessDraft() {
         </div>
 
         {/* COLUMNA DERECHA: LADO ROJO */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-red-500/20 bg-zinc-900/60 p-3">
+        <div
+          className={`${
+            mobileTab === 'red' ? 'flex' : 'hidden'
+          } min-h-0 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-red-500/20 bg-zinc-900/60 p-3 lg:flex`}
+        >
           <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
             <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[9px] font-bold text-red-300">
               RED
@@ -977,7 +1032,7 @@ export default function FearlessDraft() {
               return (
                 <div
                   key={`rp-${idx}`}
-                  className={`flex flex-1 flex-row-reverse items-center gap-2.5 rounded-xl border px-2.5 transition ${
+                  className={`flex min-h-[54px] flex-1 flex-row-reverse items-center gap-2.5 rounded-xl border px-2.5 transition ${
                     isActive
                       ? 'border-red-400 bg-red-600/15 ring-1 ring-red-500/40'
                       : 'border-zinc-800/80 bg-zinc-950/70'
@@ -1024,10 +1079,10 @@ export default function FearlessDraft() {
 
       {/* Historial Fearless */}
       {draft.history.length > 0 && (
-        <div className="flex items-center gap-3 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-900/60 px-4 py-2">
+        <div className="flex shrink-0 items-center gap-3 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2">
           <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-amber-300">
             <Lock className="h-3.5 w-3.5" />
-            Historial Fearless:
+            Fearless:
           </span>
           {draft.history.map((g) => (
             <div
