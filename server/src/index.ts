@@ -11,14 +11,29 @@ const app = express();
 const server = http.createServer(app);
 const prisma = new PrismaClient();
 
-const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const ALLOWED_ORIGINS = [
+  process.env.CLIENT_URL,
+  'https://wr-coaching-system.vercel.app',
+  'http://localhost:5173',
+].filter(Boolean) as string[];
 
-app.use(cors({ origin: CLIENT_URL, credentials: true }));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || ALLOWED_ORIGINS.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, true);
+      }
+    },
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 
 const io = new Server(server, {
   cors: {
-    origin: CLIENT_URL,
+    origin: ALLOWED_ORIGINS,
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     credentials: true,
   },
@@ -395,6 +410,24 @@ app.post('/api/plays', async (req, res) => {
   }
 });
 
+app.put('/api/plays/:id', async (req, res) => {
+  try {
+    const { name, category, updatedAt, keyframes } = req.body;
+    const play = await prisma.savedPlay.update({
+      where: { id: req.params.id },
+      data: {
+        name,
+        category,
+        updatedAt: updatedAt || new Date().toISOString().slice(0, 10),
+        keyframes: keyframes ?? [],
+      },
+    });
+    res.json(play);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 app.delete('/api/plays/:id', async (req, res) => {
   try {
     await prisma.savedPlay.delete({ where: { id: req.params.id } });
@@ -615,8 +648,64 @@ app.delete('/api/roster/:id', async (req, res) => {
 });
 
 // ==========================================
-// RUTAS CRUD SUPABASE (NOTAS SALA VOD)
+// RUTAS CRUD SUPABASE (VODS, STREAMS GUARDADOS Y MARCADORES)
 // ==========================================
+app.get('/api/vods', async (_req, res) => {
+  try {
+    const items = await prisma.vodNote.findMany({
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json(items);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/vods', async (req, res) => {
+  try {
+    const { videoId, time, tag, text } = req.body;
+    const created = await prisma.vodNote.create({
+      data: {
+        videoId: String(videoId || 'general'),
+        time: Number(time) || 0,
+        tag: tag || 'Macro',
+        text: String(text || ''),
+      },
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.put('/api/vods/:id', async (req, res) => {
+  try {
+    const { videoId, time, tag, text } = req.body;
+    const updated = await prisma.vodNote.update({
+      where: { id: req.params.id },
+      data: {
+        ...(videoId !== undefined ? { videoId: String(videoId) } : {}),
+        ...(time !== undefined ? { time: Number(time) || 0 } : {}),
+        ...(tag !== undefined ? { tag: String(tag) } : {}),
+        ...(text !== undefined ? { text: String(text) } : {}),
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.delete('/api/vods/:id', async (req, res) => {
+  try {
+    await prisma.vodNote.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Rutas legacy de compatibilidad (/api/vod-notes)
 app.get('/api/vod-notes/:videoId', async (req, res) => {
   try {
     const notes = await prisma.vodNote.findMany({
