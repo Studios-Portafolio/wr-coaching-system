@@ -2,6 +2,8 @@ import express from 'express';
 import http from 'http';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import crypto from 'crypto';
+import nodemailer from 'nodemailer';
 import { Server } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
 
@@ -10,6 +12,20 @@ dotenv.config();
 const app = express();
 const server = http.createServer(app);
 const prisma = new PrismaClient();
+
+const ADMIN_EMAIL = 'ellocodeguanabano2@gmail.com';
+const AUTH_CODE_KEY = '__AUTH_CODE__';
+const AUTH_SESSION_KEY = '__AUTH_SESSION__';
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const FIFTEEN_MINS_MS = 15 * 60 * 1000;
+
+const mailer = nodemailer.createTransport({
+  service: 'gmail',
+  auth: {
+    user: process.env.EMAIL_USER || ADMIN_EMAIL,
+    pass: process.env.EMAIL_PASS || '',
+  },
+});
 
 const ALLOWED_ORIGINS = [
   process.env.CLIENT_URL,
@@ -231,6 +247,146 @@ function parseYouTubeRss(xml: string): ChannelVideo[] {
 
 const normalizeChampKey = (raw: string) =>
   raw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+
+// ==========================================
+// AUTENTICACIÓN PRIVADA (CÓDIGO 5 DÍGITOS + 30 DÍAS)
+// ==========================================
+app.post('/api/auth/request-code', async (req, res) => {
+  try {
+    const requesterName = String(req.body?.name || '').trim();
+    if (!requesterName) {
+      return res.status(400).json({ error: 'Ingresa tu nombre o IGN para solicitar acceso.' });
+    }
+
+    if (!process.env.EMAIL_PASS) {
+      return res.status(500).json({
+        error: 'Falta configurar EMAIL_PASS en las variables de entorno de Render.',
+      });
+    }
+
+    const code = String(crypto.randomInt(10000, 100000));
+    const expiresAt = Date.now() + FIFTEEN_MINS_MS;
+
+    await prisma.vodNote.create({
+      data: {
+        videoId: AUTH_CODE_KEY,
+        time: expiresAt,
+        tag: code,
+        text: JSON.stringify({ name: requesterName, expiresAt }),
+      },
+    });
+
+    await mailer.sendMail({
+      from: `"WR Coaching OS" <${process.env.EMAIL_USER || ADMIN_EMAIL}>`,
+      to: ADMIN_EMAIL,
+      subject: `🔐 Código de acceso WR Coaching: ${code} (${requesterName})`,
+      html: `
+        <div style="font-family: Arial, sans-serif; background: #09090b; color: #f4f4f5; padding: 24px; border-radius: 12px; max-width: 480px;">
+          <h2 style="margin: 0 0 12px; color: #a78bfa;">Solicitud de Acceso Privado</h2>
+          <p style="margin: 0 0 16px; color: #d4d4d8;">
+            <strong>${requesterName}</strong> está intentando ingresar a <strong>WR Esports Coaching OS</strong>.
+          </p>
+          <div style="background: #18181b; border: 1px solid #3f3f46; padding: 16px; text-align: center; border-radius: 10px; margin-bottom: 16px;">
+            <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #facc15;">${code}</span>
+          </div>
+          <p style="margin: 0; font-size: 12px; color: #a1a1aa;">
+            • Si apruebas su acceso, envíale este código de 5 dígitos.<br/>
+            • El código expira en 15 minutos y le dará acceso por 30 días.<br/>
+            • Si no reconoces a esta persona, simplemente ignora este correo.
+          </p>
+        </div>
+      `,
+    });
+
+    res.json({ ok: true, message: 'Código enviado al administrador.' });
+  } catch (err) {
+    console.error('[Auth] Error enviando correo:', err);
+    res.status(500).json({ error: 'No se pudo enviar el correo de verificación.' });
+  }
+});
+
+app.post('/api/auth/verify-code', async (req, res) => {
+  try {
+    const code = String(req.body?.code || '').trim();
+    if (!/^\d{5}$/.test(code)) {
+      return res.status(400).json({ error: 'El código debe tener exactamente 5 números.' });
+    }
+
+    const record = await prisma.vodNote.findFirst({
+      where: { videoId: AUTH_CODE_KEY, tag: code },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!record) {
+      return res.status(401).json({ error: 'Código incorrecto o ya utilizado.' });
+    }
+
+    let parsed: { name: string; expiresAt: number } = { name: 'Usuario', expiresAt: 0 };
+    try {
+      parsed = JSON.parse(record.text);
+    } catch {}
+
+    // Borrar el código para que sea de un solo uso
+    await prisma.vodNote.delete({ where: { id: record.id } });
+
+    if (Date.now() > parsed.expiresAt) {
+      return res.status(401).json({ error: 'El código expiró. Solicita uno nuevo.' });
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const sessionExpiresAt = Date.now() + THIRTY_DAYS_MS;
+
+    await prisma.vodNote.create({
+      data: {
+        videoId: AUTH_SESSION_KEY,
+        time: sessionExpiresAt,
+        tag: token,
+        text: JSON.stringify({ name: parsed.name, expiresAt: sessionExpiresAt }),
+      },
+    });
+
+    res.json({
+      ok: true,
+      token,
+      name: parsed.name,
+      expiresAt: sessionExpiresAt,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.get('/api/auth/verify-session', async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      return res.status(401).json({ valid: false });
+    }
+
+    const session = await prisma.vodNote.findFirst({
+      where: { videoId: AUTH_SESSION_KEY, tag: token },
+    });
+
+    if (!session) {
+      return res.status(401).json({ valid: false });
+    }
+
+    let parsed: { name: string; expiresAt: number } = { name: 'Usuario', expiresAt: 0 };
+    try {
+      parsed = JSON.parse(session.text);
+    } catch {}
+
+    if (Date.now() > parsed.expiresAt) {
+      await prisma.vodNote.delete({ where: { id: session.id } }).catch(() => {});
+      return res.status(401).json({ valid: false, error: 'Tu acceso mensual ha expirado.' });
+    }
+
+    res.json({ valid: true, name: parsed.name, expiresAt: parsed.expiresAt });
+  } catch (err) {
+    res.status(500).json({ valid: false, error: (err as Error).message });
+  }
+});
 
 // ==========================================
 // HEALTH & FEED COMPETITIVO
@@ -653,6 +809,11 @@ app.delete('/api/roster/:id', async (req, res) => {
 app.get('/api/vods', async (_req, res) => {
   try {
     const items = await prisma.vodNote.findMany({
+      where: {
+        NOT: {
+          videoId: { in: [AUTH_CODE_KEY, AUTH_SESSION_KEY] },
+        },
+      },
       orderBy: { createdAt: 'asc' },
     });
     res.json(items);
