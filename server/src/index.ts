@@ -18,6 +18,7 @@ const AUTH_CODE_KEY = '__AUTH_CODE__';
 const AUTH_SESSION_KEY = '__AUTH_SESSION__';
 const SCHEDULE_STORAGE_KEY = '__TEAM_SCHEDULE__';
 const BRANDING_STORAGE_KEY = '__CLUB_BRANDING__';
+const CHANNELS_STORAGE_KEY = '__HUB_CHANNELS__';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const FIFTEEN_MINS_MS = 15 * 60 * 1000;
 
@@ -61,6 +62,16 @@ interface ChannelVideo {
   published: string;
   channelName: string;
   thumbnail: string;
+  url: string;
+  platform?: 'youtube' | 'twitch' | 'kick';
+  isLive?: boolean;
+}
+
+interface HubChannel {
+  id: string;
+  platform: 'youtube' | 'twitch' | 'kick';
+  name: string;
+  handle: string;
   url: string;
 }
 
@@ -186,6 +197,8 @@ let cachedMeta: Record<string, MetaTierEntry> | null = null;
 let cachedMetaSource = 'WSL / SMASH Pro Meta';
 let lastMetaFetch = 0;
 
+let cachedTwitchToken: { token: string; expiresAt: number } | null = null;
+
 const decodeXml = (text: string) =>
   text
     .replace(/&amp;/g, '&')
@@ -201,7 +214,11 @@ async function resolveChannelId(sourceUrl: string): Promise<string | null> {
   const directMatch = sourceUrl.match(/(UC[a-zA-Z0-9_-]{22})/);
   if (directMatch) return directMatch[1];
 
-  const res = await fetch(sourceUrl, {
+  const normalizedUrl = sourceUrl.startsWith('http')
+    ? sourceUrl
+    : `https://www.youtube.com/${sourceUrl.startsWith('@') ? sourceUrl : `@${sourceUrl}`}`;
+
+  const res = await fetch(normalizedUrl, {
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
@@ -223,10 +240,10 @@ function parseYouTubeRss(xml: string): ChannelVideo[] {
   const channelTitleMatch = xml.match(/<author>\s*<name>([\s\S]*?)<\/name>/);
   const defaultChannel = channelTitleMatch
     ? decodeXml(channelTitleMatch[1].trim())
-    : 'Wild Rift Outplay - WRE VODs & Highlights';
+    : 'YouTube Channel';
 
   return entries
-    .map((entry) => {
+    .map<ChannelVideo | null>((entry) => {
       const idMatch = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
       const titleMatch = entry.match(/<title>([\s\S]*?)<\/title>/);
       const pubMatch = entry.match(/<published>([^<]+)<\/published>/);
@@ -240,9 +257,91 @@ function parseYouTubeRss(xml: string): ChannelVideo[] {
         channelName: defaultChannel,
         thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
         url: `https://www.youtube.com/watch?v=${videoId}`,
+        platform: 'youtube',
       };
     })
     .filter((v): v is ChannelVideo => v !== null);
+}
+
+async function getTwitchAppToken(): Promise<string | null> {
+  const clientId = process.env.TWITCH_CLIENT_ID;
+  const clientSecret = process.env.TWITCH_CLIENT_SECRET;
+  if (!clientId || !clientSecret) return null;
+
+  if (cachedTwitchToken && Date.now() < cachedTwitchToken.expiresAt - 60000) {
+    return cachedTwitchToken.token;
+  }
+
+  const res = await fetch('https://id.twitch.tv/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: 'client_credentials',
+    }),
+  });
+  if (!res.ok) return null;
+
+  const data: any = await res.json();
+  if (!data?.access_token) return null;
+
+  cachedTwitchToken = {
+    token: data.access_token,
+    expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
+  };
+  return cachedTwitchToken.token;
+}
+
+function parseChannelInput(rawInput: string, explicitName?: string): Omit<HubChannel, 'id'> | null {
+  const input = rawInput.trim();
+  if (!input) return null;
+
+  const lower = input.toLowerCase();
+
+  // Twitch
+  if (lower.includes('twitch.tv/')) {
+    const match = input.match(/twitch\.tv\/([a-zA-Z0-9_]+)/i);
+    if (!match?.[1]) return null;
+    const handle = match[1].toLowerCase();
+    return {
+      platform: 'twitch',
+      name: explicitName?.trim() || handle,
+      handle,
+      url: `https://www.twitch.tv/${handle}`,
+    };
+  }
+
+  // Kick
+  if (lower.includes('kick.com/')) {
+    const match = input.match(/kick\.com\/([a-zA-Z0-9_-]+)/i);
+    if (!match?.[1]) return null;
+    const handle = match[1].toLowerCase();
+    return {
+      platform: 'kick',
+      name: explicitName?.trim() || handle,
+      handle,
+      url: `https://kick.com/${handle}`,
+    };
+  }
+
+  // YouTube
+  if (lower.includes('youtube.com/') || lower.includes('youtu.be/') || input.startsWith('@')) {
+    const handleMatch = input.match(/(@[a-zA-Z0-9._-]+)/);
+    const idMatch = input.match(/(UC[a-zA-Z0-9_-]{22})/);
+    const handle = handleMatch?.[1] || idMatch?.[1] || input;
+    const url = input.startsWith('http')
+      ? input
+      : `https://www.youtube.com/${handle.startsWith('@') ? handle : `channel/${handle}`}`;
+    return {
+      platform: 'youtube',
+      name: explicitName?.trim() || handle.replace(/^@/, ''),
+      handle,
+      url,
+    };
+  }
+
+  return null;
 }
 
 const normalizeChampKey = (raw: string) =>
@@ -270,6 +369,280 @@ async function verifyAdminRequest(req: express.Request): Promise<{
 
   return { ok: false };
 }
+
+// ==========================================
+// HUB DE CANALES (YOUTUBE, TWITCH, KICK)
+// ==========================================
+app.get('/api/channels', async (_req, res) => {
+  try {
+    const rows = await prisma.vodNote.findMany({
+      where: { videoId: CHANNELS_STORAGE_KEY },
+      orderBy: { createdAt: 'desc' },
+    });
+    const channels = rows
+      .map((row) => {
+        try {
+          const parsed = JSON.parse(row.text);
+          return { ...parsed, id: String(row.id) };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    res.json(channels);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/channels', async (req, res) => {
+  try {
+    const rawUrl = String(req.body?.url || '').trim();
+    const customName = String(req.body?.name || '').trim();
+    const parsed = parseChannelInput(rawUrl, customName);
+
+    if (!parsed) {
+      return res.status(400).json({
+        error: 'Enlace no reconocido. Usa un enlace de YouTube, Twitch o Kick.',
+      });
+    }
+
+    const created = await prisma.vodNote.create({
+      data: {
+        videoId: CHANNELS_STORAGE_KEY,
+        time: 0,
+        tag: parsed.platform,
+        text: JSON.stringify(parsed),
+      },
+    });
+
+    res.status(201).json({ ...parsed, id: String(created.id) });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.delete('/api/channels/:id', async (req, res) => {
+  try {
+    await prisma.vodNote.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.get('/api/channel-content', async (req, res) => {
+  const platform = String(req.query.platform || '').toLowerCase();
+  const handle = String(req.query.handle || '').trim();
+  const url = String(req.query.url || '').trim();
+
+  if (!platform || (!handle && !url)) {
+    return res.status(400).json({ error: 'Faltan parámetros del canal.' });
+  }
+
+  try {
+    // 1. YOUTUBE (100% gratis via RSS)
+    if (platform === 'youtube') {
+      const channelId = await resolveChannelId(url || handle);
+      if (!channelId) {
+        return res.json({
+          platform: 'youtube',
+          isLive: false,
+          videos: [],
+          note: 'No se pudo resolver el ID de este canal de YouTube.',
+        });
+      }
+
+      const rssRes = await fetch(
+        `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`
+      );
+      if (!rssRes.ok) throw new Error(`YouTube RSS ${rssRes.status}`);
+
+      const xml = await rssRes.text();
+      const videos = parseYouTubeRss(xml);
+      return res.json({
+        platform: 'youtube',
+        isLive: false,
+        videos,
+      });
+    }
+
+    // 2. TWITCH (Live siempre + VODs automáticos si hay llaves)
+    if (platform === 'twitch') {
+      const login = handle.toLowerCase();
+      const liveItem: ChannelVideo = {
+        videoId: `twitch-live-${login}`,
+        title: `Directo en vivo — ${login}`,
+        published: 'EN VIVO',
+        channelName: login,
+        thumbnail: `https://static-cdn.jtvnw.net/previews-ttv/live_user_${login}-640x360.jpg`,
+        url: `https://www.twitch.tv/${login}`,
+        platform: 'twitch',
+        isLive: true,
+      };
+
+      const token = await getTwitchAppToken();
+      const clientId = process.env.TWITCH_CLIENT_ID;
+
+      if (!token || !clientId) {
+        return res.json({
+          platform: 'twitch',
+          isLive: true,
+          videos: [liveItem],
+          note: 'Stream en vivo listo. Para listar también los VODs pasados automáticamente, agrega TWITCH_CLIENT_ID y TWITCH_CLIENT_SECRET en Render.',
+        });
+      }
+
+      const headers = {
+        'Client-ID': clientId,
+        Authorization: `Bearer ${token}`,
+      };
+
+      const userRes = await fetch(
+        `https://api.twitch.tv/helix/users?login=${encodeURIComponent(login)}`,
+        { headers }
+      );
+      const userJson: any = await userRes.json();
+      const user = userJson?.data?.[0];
+
+      if (!user?.id) {
+        return res.json({
+          platform: 'twitch',
+          isLive: false,
+          videos: [liveItem],
+        });
+      }
+
+      const [streamRes, videosRes] = await Promise.all([
+        fetch(`https://api.twitch.tv/helix/streams?user_id=${user.id}`, { headers }),
+        fetch(`https://api.twitch.tv/helix/videos?user_id=${user.id}&first=12&type=archive`, {
+          headers,
+        }),
+      ]);
+
+      const streamJson: any = await streamRes.json();
+      const videosJson: any = await videosRes.json();
+      const liveStream = streamJson?.data?.[0];
+
+      const items: ChannelVideo[] = [];
+      if (liveStream) {
+        items.push({
+          videoId: `twitch-live-${login}`,
+          title: liveStream.title || `En vivo — ${user.display_name}`,
+          published: 'EN VIVO',
+          channelName: user.display_name || login,
+          thumbnail: String(liveStream.thumbnail_url || '')
+            .replace('{width}', '640')
+            .replace('{height}', '360'),
+          url: `https://www.twitch.tv/${login}`,
+          platform: 'twitch',
+          isLive: true,
+        });
+      } else {
+        items.push(liveItem);
+      }
+
+      (videosJson?.data || []).forEach((v: any) => {
+        items.push({
+          videoId: String(v.id),
+          title: v.title || 'VOD de Twitch',
+          published: String(v.created_at || '').slice(0, 10),
+          channelName: user.display_name || login,
+          thumbnail: String(v.thumbnail_url || '')
+            .replace('%{width}', '640')
+            .replace('%{height}', '360'),
+          url: v.url || `https://www.twitch.tv/videos/${v.id}`,
+          platform: 'twitch',
+          isLive: false,
+        });
+      });
+
+      return res.json({
+        platform: 'twitch',
+        isLive: Boolean(liveStream),
+        videos: items,
+      });
+    }
+
+    // 3. KICK (Live siempre + intento de VODs públicos)
+    if (platform === 'kick') {
+      const slug = handle.toLowerCase();
+      const liveFallback: ChannelVideo = {
+        videoId: `kick-live-${slug}`,
+        title: `Directo en vivo — ${slug}`,
+        published: 'EN VIVO',
+        channelName: slug,
+        thumbnail: '',
+        url: `https://kick.com/${slug}`,
+        platform: 'kick',
+        isLive: true,
+      };
+
+      try {
+        const kickRes = await fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+            Accept: 'application/json',
+          },
+        });
+
+        if (!kickRes.ok) throw new Error(`Kick status ${kickRes.status}`);
+        const data: any = await kickRes.json();
+
+        const items: ChannelVideo[] = [];
+        const isLive = Boolean(data?.livestream?.is_live);
+
+        items.push({
+          videoId: `kick-live-${slug}`,
+          title: data?.livestream?.session_title || `Directo en vivo — ${slug}`,
+          published: isLive ? 'EN VIVO' : 'CANAL',
+          channelName: data?.user?.username || slug,
+          thumbnail: data?.livestream?.thumbnail?.url || data?.user?.profile_pic || '',
+          url: `https://kick.com/${slug}`,
+          platform: 'kick',
+          isLive: true,
+        });
+
+        const prevVideos = Array.isArray(data?.previous_livestreams)
+          ? data.previous_livestreams
+          : [];
+
+        prevVideos.slice(0, 10).forEach((v: any) => {
+          const uuid = v?.video?.uuid || v?.id;
+          if (!uuid) return;
+          items.push({
+            videoId: String(uuid),
+            title: v?.session_title || 'VOD de Kick',
+            published: String(v?.created_at || '').slice(0, 10),
+            channelName: data?.user?.username || slug,
+            thumbnail: v?.thumbnail?.src || v?.thumbnail?.url || '',
+            url: `https://kick.com/${slug}/videos/${uuid}`,
+            platform: 'kick',
+            isLive: false,
+          });
+        });
+
+        return res.json({
+          platform: 'kick',
+          isLive,
+          videos: items,
+        });
+      } catch {
+        return res.json({
+          platform: 'kick',
+          isLive: false,
+          videos: [liveFallback],
+          note: 'Kick limitó la lista de VODs desde el servidor, pero puedes ver el directo en vivo aquí mismo.',
+        });
+      }
+    }
+
+    res.status(400).json({ error: 'Plataforma no soportada.' });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
 
 // ==========================================
 // BRANDING DEL CLUB (NOMBRE, SUBTÍTULO Y LOGO)
@@ -1144,6 +1517,7 @@ app.get('/api/vods', async (_req, res) => {
               AUTH_SESSION_KEY,
               SCHEDULE_STORAGE_KEY,
               BRANDING_STORAGE_KEY,
+              CHANNELS_STORAGE_KEY,
             ],
           },
         },
