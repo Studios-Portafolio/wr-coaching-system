@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { socket } from '../lib/socket';
 import { api } from '../services/api';
+import ChannelHub from '../components/ChannelHub';
 
 type NoteTag = 'Macro' | 'Teamfight' | 'Error' | 'Buena';
 
@@ -39,6 +40,8 @@ type PlatformType =
   | 'twitch-live'
   | 'twitch-vod'
   | 'twitch-clip'
+  | 'kick-live'
+  | 'kick-vod'
   | 'tiktok-video'
   | 'tiktok-live'
   | 'local';
@@ -124,6 +127,16 @@ const PLATFORM_META: Record<
     label: 'TWITCH CLIP',
     badgeClass: 'bg-fuchsia-600/90 text-white',
     avatarText: 'CL',
+  },
+  'kick-live': {
+    label: 'KICK LIVE',
+    badgeClass: 'bg-emerald-500 text-zinc-950',
+    avatarText: 'KK',
+  },
+  'kick-vod': {
+    label: 'KICK VOD',
+    badgeClass: 'bg-emerald-600/90 text-white',
+    avatarText: 'KK',
   },
   'tiktok-video': {
     label: 'TIKTOK',
@@ -258,6 +271,46 @@ const parseMediaUrl = (rawUrl: string, customTitle?: string): ChannelVideo | nul
     };
   }
 
+  const kickVodMatch = normalizedUrl.match(/kick\.com\/([^/]+)\/videos\/([a-zA-Z0-9_-]+)/i);
+  if (kickVodMatch?.[2]) {
+    const channel = kickVodMatch[1].toLowerCase();
+    const vodId = kickVodMatch[2];
+    return {
+      videoId: `kk-vod-${vodId}`,
+      platform: 'kick-vod',
+      embedId: vodId,
+      title: customTitle?.trim() || `Kick VOD — ${channel}`,
+      published: today,
+      channelName: `kick.com/${channel}`,
+      thumbnail: '',
+      url: normalizedUrl,
+      isLive: false,
+      isSaved: true,
+    };
+  }
+
+  const kickLiveMatch = normalizedUrl.match(/(?:www\.)?kick\.com\/([a-zA-Z0-9_-]{2,30})(?:\/|\?|$)/i);
+  if (
+    kickLiveMatch?.[1] &&
+    !['categories', 'browse', 'video', 'videos', 'following'].includes(
+      kickLiveMatch[1].toLowerCase()
+    )
+  ) {
+    const channel = kickLiveMatch[1].toLowerCase();
+    return {
+      videoId: `kk-live-${channel}`,
+      platform: 'kick-live',
+      embedId: channel,
+      title: customTitle?.trim() || `Kick Live — ${channel}`,
+      published: today,
+      channelName: `kick.com/${channel}`,
+      thumbnail: '',
+      url: `https://kick.com/${channel}`,
+      isLive: true,
+      isSaved: true,
+    };
+  }
+
   const tiktokVideoMatch = normalizedUrl.match(/tiktok\.com\/@([^/]+)\/video\/(\d+)/i);
   if (tiktokVideoMatch?.[2]) {
     const user = tiktokVideoMatch[1];
@@ -319,7 +372,7 @@ export default function VodRoom() {
   const [loadingFeed, setLoadingFeed] = useState(true);
   const [loadingSaved, setLoadingSaved] = useState(true);
   const [feedSearch, setFeedSearch] = useState('');
-  const [catalogTab, setCatalogTab] = useState<'all' | 'saved' | 'asian'>('all');
+  const [catalogTab, setCatalogTab] = useState<'all' | 'saved' | 'asian' | 'channels'>('all');
   const [showCatalog, setShowCatalog] = useState(true);
   const [showAddFormMobile, setShowAddFormMobile] = useState(false);
 
@@ -558,6 +611,7 @@ export default function VodRoom() {
         setDuration(localVideoRef.current.duration || 0);
       } else if (
         activeVideo.platform.startsWith('twitch') ||
+        activeVideo.platform.startsWith('kick') ||
         activeVideo.platform.startsWith('tiktok')
       ) {
         setCurrentTime((prev) => prev + 0.35);
@@ -648,6 +702,13 @@ export default function VodRoom() {
     }
   };
 
+  const handleSelectFromHub = (url: string, title: string) => {
+    const parsed = parseMediaUrl(url, title);
+    if (parsed) {
+      handleSelectVideo({ ...parsed, isSaved: false });
+    }
+  };
+
   const handleAddMediaUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     setUrlError(null);
@@ -655,7 +716,7 @@ export default function VodRoom() {
     const parsed = parseMediaUrl(customUrl, customTitle);
     if (!parsed) {
       setUrlError(
-        'Enlace no reconocido. Usa un link de Twitch (canal, VOD o clip), TikTok (video o @usuario/live) o YouTube.'
+        'Enlace no reconocido. Usa un link de YouTube, Twitch (canal, VOD o clip), Kick (canal o VOD) o TikTok.'
       );
       return;
     }
@@ -957,7 +1018,7 @@ export default function VodRoom() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {showCatalog && (
+          {showCatalog && catalogTab !== 'channels' && (
             <button
               onClick={() => setShowAddFormMobile((v) => !v)}
               className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition lg:hidden ${
@@ -1023,82 +1084,84 @@ export default function VodRoom() {
         </div>
       </div>
 
-      {/* VISTA 1: CATÁLOGO DE STREAMS Y VODS */}
+      {/* VISTA 1: CATÁLOGO DE STREAMS, VODS Y HUB DE CANALES */}
       {showCatalog ? (
         <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
-          {/* Formulario Agregar Twitch / TikTok / YouTube (colapsable en móvil, siempre visible en PC) */}
-          <div
-            className={`${
-              showAddFormMobile ? 'block' : 'hidden'
-            } space-y-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-3 lg:block`}
-          >
-            <form
-              onSubmit={handleAddMediaUrl}
-              className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
+          {/* Formulario rápido (oculto cuando estamos en la pestaña Canales porque el Hub trae el suyo) */}
+          {catalogTab !== 'channels' && (
+            <div
+              className={`${
+                showAddFormMobile ? 'block' : 'hidden'
+              } space-y-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-3 lg:block`}
             >
-              <div className="relative min-w-0 flex-[2] sm:min-w-[240px]">
-                <LinkIcon className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+              <form
+                onSubmit={handleAddMediaUrl}
+                className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
+              >
+                <div className="relative min-w-0 flex-[2] sm:min-w-[240px]">
+                  <LinkIcon className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+                  <input
+                    type="text"
+                    value={customUrl}
+                    onChange={(e) => {
+                      setCustomUrl(e.target.value);
+                      if (urlError) setUrlError(null);
+                    }}
+                    placeholder="Pega enlace de YouTube, Twitch, Kick o TikTok..."
+                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500 sm:py-1.5"
+                  />
+                </div>
+
                 <input
                   type="text"
-                  value={customUrl}
-                  onChange={(e) => {
-                    setCustomUrl(e.target.value);
-                    if (urlError) setUrlError(null);
-                  }}
-                  placeholder="Pega enlace de Twitch, TikTok o YouTube..."
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500 sm:py-1.5"
+                  value={customTitle}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  placeholder="Título opcional (ej: Scrim vs T1)"
+                  className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500 sm:min-w-[160px] sm:py-1.5"
                 />
-              </div>
 
-              <input
-                type="text"
-                value={customTitle}
-                onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="Título opcional (ej: Scrim vs T1)"
-                className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500 sm:min-w-[160px] sm:py-1.5"
-              />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={savingStream || !customUrl.trim()}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40 sm:flex-none sm:py-1.5"
+                  >
+                    {savingStream ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    <span>Guardar y Ver</span>
+                  </button>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  disabled={savingStream || !customUrl.trim()}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40 sm:flex-none sm:py-1.5"
-                >
-                  {savingStream ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="h-3.5 w-3.5" />
-                  )}
-                  <span>Guardar y Ver</span>
-                </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="video/*"
+                    onChange={handleLoadLocalFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 sm:py-1.5"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-violet-400" />
+                    <span>Local</span>
+                  </button>
+                </div>
+              </form>
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="video/*"
-                  onChange={handleLoadLocalFile}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center justify-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 sm:py-1.5"
-                >
-                  <Upload className="h-3.5 w-3.5 text-violet-400" />
-                  <span>Local</span>
-                </button>
-              </div>
-            </form>
-
-            {urlError && (
-              <div className="flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-300">
-                <span>{urlError}</span>
-                <button onClick={() => setUrlError(null)} className="hover:text-white">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
+              {urlError && (
+                <div className="flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-300">
+                  <span>{urlError}</span>
+                  <button onClick={() => setUrlError(null)} className="hover:text-white">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Pestañas + Buscador + Chips */}
           <div className="flex flex-col gap-2 border-b border-zinc-800/80 pb-3 lg:flex-row lg:flex-wrap lg:items-center">
@@ -1134,53 +1197,70 @@ export default function VodRoom() {
               >
                 Pro Asia ({asianVideos.length})
               </button>
+              <button
+                onClick={() => setCatalogTab('channels')}
+                className={`flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  catalogTab === 'channels'
+                    ? 'bg-violet-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Tv className="h-3 w-3" />
+                Canales (Hub)
+              </button>
             </div>
 
-            <div className="relative min-w-[180px] flex-1">
-              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
-              <input
-                type="text"
-                value={feedSearch}
-                onChange={(e) => setFeedSearch(e.target.value)}
-                placeholder="Buscar stream, canal o partida..."
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pl-9 pr-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
-              />
-              {feedSearch && (
-                <button
-                  onClick={() => setFeedSearch('')}
-                  className="absolute right-2.5 top-2.5 text-zinc-500 hover:text-zinc-200"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            {catalogTab !== 'saved' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
-                {FILTER_CHIPS.map((chip) => {
-                  const isActive =
-                    feedSearch.toLowerCase() === chip.query.toLowerCase();
-                  return (
+            {catalogTab !== 'channels' && (
+              <>
+                <div className="relative min-w-[180px] flex-1">
+                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+                  <input
+                    type="text"
+                    value={feedSearch}
+                    onChange={(e) => setFeedSearch(e.target.value)}
+                    placeholder="Buscar stream, canal o partida..."
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pl-9 pr-8 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-violet-500"
+                  />
+                  {feedSearch && (
                     <button
-                      key={chip.label}
-                      onClick={() => setFeedSearch(chip.query)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                        isActive
-                          ? 'bg-zinc-100 font-semibold text-zinc-950'
-                          : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
-                      }`}
+                      onClick={() => setFeedSearch('')}
+                      className="absolute right-2.5 top-2.5 text-zinc-500 hover:text-zinc-200"
                     >
-                      <span>{chip.label}</span>
+                      <X className="h-3.5 w-3.5" />
                     </button>
-                  );
-                })}
-              </div>
+                  )}
+                </div>
+
+                {catalogTab !== 'saved' && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
+                    {FILTER_CHIPS.map((chip) => {
+                      const isActive =
+                        feedSearch.toLowerCase() === chip.query.toLowerCase();
+                      return (
+                        <button
+                          key={chip.label}
+                          onClick={() => setFeedSearch(chip.query)}
+                          className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                            isActive
+                              ? 'bg-zinc-100 font-semibold text-zinc-950'
+                              : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                          }`}
+                        >
+                          <span>{chip.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
-          {/* Grid de Streams y Videos */}
+          {/* Contenido del Catálogo o Hub de Canales */}
           <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
-            {loadingFeed && loadingSaved ? (
+            {catalogTab === 'channels' ? (
+              <ChannelHub onSelectVideo={handleSelectFromHub} />
+            ) : loadingFeed && loadingSaved ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <div key={n} className="animate-pulse space-y-2.5">
@@ -1212,6 +1292,8 @@ export default function VodRoom() {
                   const bgGradient =
                     vid.platform.startsWith('twitch')
                       ? 'from-purple-950 via-zinc-900 to-indigo-950'
+                      : vid.platform.startsWith('kick')
+                      ? 'from-emerald-950 via-zinc-900 to-teal-950'
                       : vid.platform.startsWith('tiktok')
                       ? 'from-rose-950 via-zinc-900 to-cyan-950'
                       : 'from-zinc-900 to-zinc-950';
@@ -1370,6 +1452,26 @@ export default function VodRoom() {
                 <iframe
                   src={`https://clips.twitch.tv/embed?clip=${activeVideo.embedId}&parent=${parentHost}`}
                   allowFullScreen
+                  className="h-full w-full border-0"
+                  title={activeVideo.title}
+                />
+              )}
+
+              {activeVideo?.platform === 'kick-live' && activeVideo.embedId && (
+                <iframe
+                  src={`https://player.kick.com/${activeVideo.embedId}`}
+                  allowFullScreen
+                  allow="autoplay; fullscreen"
+                  className="h-full w-full border-0"
+                  title={activeVideo.title}
+                />
+              )}
+
+              {activeVideo?.platform === 'kick-vod' && activeVideo.embedId && (
+                <iframe
+                  src={`https://player.kick.com/video/${activeVideo.embedId}`}
+                  allowFullScreen
+                  allow="autoplay; fullscreen"
                   className="h-full w-full border-0"
                   title={activeVideo.title}
                 />
