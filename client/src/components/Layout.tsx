@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Map,
@@ -25,6 +25,12 @@ interface ClubBranding {
   clubName: string;
   clubSubtitle: string;
   logoUrl: string;
+}
+
+interface OnlineUser {
+  name: string;
+  isAdmin: boolean;
+  module: string;
 }
 
 const FETCH_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:4000';
@@ -114,7 +120,10 @@ export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const [clock, setClock] = useState(format24h);
   const [onlineCount, setOnlineCount] = useState(1);
+  const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
+  const [showOnlineMenu, setShowOnlineMenu] = useState(false);
   const [socketConnected, setSocketConnected] = useState(socket.connected);
+  const onlineMenuRef = useRef<HTMLDivElement | null>(null);
 
   const userName = localStorage.getItem('wr_coaching_session_user') || 'Coach';
   const isAdmin = localStorage.getItem('wr_coaching_is_admin') === 'true';
@@ -142,7 +151,18 @@ export default function Layout() {
     return () => clearInterval(interval);
   }, []);
 
-  // Sincronización de Branding (API + evento local + Socket.io en vivo)
+  // Cerrar dropdown de conectados al hacer clic afuera
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (onlineMenuRef.current && !onlineMenuRef.current.contains(e.target as Node)) {
+        setShowOnlineMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  // Sincronización de Branding
   useEffect(() => {
     const applyBranding = (incoming: any) => {
       if (!incoming) return;
@@ -176,31 +196,41 @@ export default function Layout() {
     };
   }, []);
 
+  // Presencia realista: identificar usuario + módulo actual
   useEffect(() => {
+    const identify = () => {
+      socket.emit('presence:identify', {
+        name: userName,
+        isAdmin,
+        module: currentNav.label,
+      });
+    };
+
     const onConnect = () => {
       setSocketConnected(true);
-      socket.emit('presence:ping');
+      identify();
     };
     const onDisconnect = () => setSocketConnected(false);
-    const onPresence = (count: number) => {
-      if (typeof count === 'number' && count >= 1) setOnlineCount(count);
+    const onPresenceList = (data: { count: number; users: OnlineUser[] }) => {
+      if (typeof data?.count === 'number') setOnlineCount(Math.max(1, data.count));
+      if (Array.isArray(data?.users)) setOnlineUsers(data.users);
     };
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
-    socket.on('presence:count', onPresence);
+    socket.on('presence:list', onPresenceList);
 
     if (socket.connected) {
       setSocketConnected(true);
-      socket.emit('presence:ping');
+      identify();
     }
 
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
-      socket.off('presence:count', onPresence);
+      socket.off('presence:list', onPresenceList);
     };
-  }, []);
+  }, [userName, isAdmin, currentNav.label]);
 
   const cycleTheme = () => {
     const idx = THEMES.findIndex((t) => t.id === theme);
@@ -498,7 +528,7 @@ export default function Layout() {
       {/* COLUMNA DERECHA: TOPBAR GLOBAL + CONTENIDO */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header
-          className="hidden h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-5 backdrop-blur-2xl lg:flex"
+          className="relative z-30 hidden h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-5 backdrop-blur-2xl lg:flex"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--bg-surface) 65%, transparent)',
           }}
@@ -548,21 +578,68 @@ export default function Layout() {
 
             <div className="h-4 w-px bg-white/[0.08]" />
 
-            <div
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                socketConnected
-                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
-                  : 'border-amber-500/25 bg-amber-500/10 text-amber-300'
-              }`}
-            >
-              {socketConnected ? (
-                <Wifi className="h-3 w-3" />
-              ) : (
-                <WifiOff className="h-3 w-3 animate-pulse" />
+            {/* Botón En Vivo con Lista Realista de Conectados */}
+            <div ref={onlineMenuRef} className="relative">
+              <button
+                onClick={() => setShowOnlineMenu((v) => !v)}
+                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  socketConnected
+                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                    : 'border-amber-500/25 bg-amber-500/10 text-amber-300'
+                }`}
+                title="Ver quién está conectado ahora"
+              >
+                {socketConnected ? (
+                  <Wifi className="h-3 w-3" />
+                ) : (
+                  <WifiOff className="h-3 w-3 animate-pulse" />
+                )}
+                <span>
+                  {socketConnected ? `${onlineCount} en vivo` : 'Conectando...'}
+                </span>
+              </button>
+
+              {showOnlineMenu && (
+                <div className="absolute right-0 top-10 z-50 w-64 rounded-xl border border-zinc-800 bg-zinc-900/95 p-2.5 shadow-2xl backdrop-blur-xl">
+                  <div className="mb-2 flex items-center justify-between border-b border-zinc-800 pb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Conectados ahora ({onlineCount})
+                    </span>
+                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  </div>
+                  <div className="max-h-52 space-y-1.5 overflow-y-auto">
+                    {onlineUsers.length === 0 ? (
+                      <p className="py-2 text-center text-[11px] text-zinc-500">
+                        Solo tú estás en línea
+                      </p>
+                    ) : (
+                      onlineUsers.map((u, idx) => (
+                        <div
+                          key={`${u.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/70 px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                              <span className="truncate text-xs font-semibold text-zinc-100">
+                                {u.name}
+                              </span>
+                              {u.isAdmin && (
+                                <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[8px] font-bold text-amber-300">
+                                  ADMIN
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 truncate pl-3 text-[10px] text-zinc-500">
+                              En {u.module}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               )}
-              <span>
-                {socketConnected ? `${onlineCount} en vivo` : 'Conectando...'}
-              </span>
             </div>
 
             <div className="flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-300">
