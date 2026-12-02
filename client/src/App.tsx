@@ -5,6 +5,7 @@ import FearlessDraft from './pages/FearlessDraft';
 import VodRoom from './pages/VodRoom';
 import ScrimsScouting from './pages/ScrimsScouting';
 import RosterPool from './pages/RosterPool';
+import TournamentMode from './pages/TournamentMode';
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
           <Route path="vods" element={<VodRoom />} />
           <Route path="scrims" element={<ScrimsScouting />} />
           <Route path="roster" element={<RosterPool />} />
+          <Route path="torneo" element={<TournamentMode />} />
         </Route>
       </Routes>
     </BrowserRouter>

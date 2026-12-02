@@ -6,6 +6,7 @@ import {
   Video,
   BarChart3,
   Users,
+  Trophy,
   Shield,
   Crown,
   LogOut,
@@ -77,6 +78,13 @@ const NAV_ITEMS = [
     shortLabel: 'Roster',
     sub: 'Titulares, Staff & Agenda',
     icon: Users,
+  },
+  {
+    to: '/torneo',
+    label: 'Día de Torneo',
+    shortLabel: 'Torneo',
+    sub: 'Checklist & Serie en Vivo',
+    icon: Trophy,
   },
 ];
 
@@ -571,7 +579,7 @@ export default function Layout() {
 
       {/* BARRA INFERIOR MÓVIL */}
       <nav
-        className="grid shrink-0 grid-cols-5 border-t border-white/[0.07] px-1.5 py-1.5 backdrop-blur-2xl lg:hidden"
+        className="grid shrink-0 grid-cols-6 border-t border-white/[0.07] px-1 py-1.5 backdrop-blur-2xl lg:hidden"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
           paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))',
@@ -593,7 +601,7 @@ export default function Layout() {
               {({ isActive }) => (
                 <>
                   <div
-                    className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
+                    className={`flex h-7 w-9 items-center justify-center rounded-full transition ${
                       isActive ? 'shadow-sm' : ''
                     }`}
                     style={
@@ -607,7 +615,7 @@ export default function Layout() {
                   >
                     <Icon className="h-4 w-4" />
                   </div>
-                  <span className="truncate text-[10px] font-semibold">
+                  <span className="truncate text-[9.5px] font-semibold">
                     {item.shortLabel}
                   </span>
                 </>
