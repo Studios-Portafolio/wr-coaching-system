@@ -82,6 +82,12 @@ interface MetaTierEntry {
   banRate?: number;
 }
 
+interface OnlineUser {
+  name: string;
+  isAdmin: boolean;
+  module: string;
+}
+
 const DEFAULT_CHANNEL_SEED_URL = 'https://www.youtube.com/watch?v=5esub1RTxqw';
 
 const FALLBACK_ASIAN_VODS: ChannelVideo[] = [
@@ -299,7 +305,6 @@ function parseChannelInput(rawInput: string, explicitName?: string): Omit<HubCha
 
   const lower = input.toLowerCase();
 
-  // Twitch
   if (lower.includes('twitch.tv/')) {
     const match = input.match(/twitch\.tv\/([a-zA-Z0-9_]+)/i);
     if (!match?.[1]) return null;
@@ -312,7 +317,6 @@ function parseChannelInput(rawInput: string, explicitName?: string): Omit<HubCha
     };
   }
 
-  // Kick
   if (lower.includes('kick.com/')) {
     const match = input.match(/kick\.com\/([a-zA-Z0-9_-]+)/i);
     if (!match?.[1]) return null;
@@ -325,7 +329,6 @@ function parseChannelInput(rawInput: string, explicitName?: string): Omit<HubCha
     };
   }
 
-  // YouTube
   if (lower.includes('youtube.com/') || lower.includes('youtu.be/') || input.startsWith('@')) {
     const handleMatch = input.match(/(@[a-zA-Z0-9._-]+)/);
     const idMatch = input.match(/(UC[a-zA-Z0-9_-]{22})/);
@@ -441,7 +444,6 @@ app.get('/api/channel-content', async (req, res) => {
   }
 
   try {
-    // 1. YOUTUBE (100% gratis via RSS)
     if (platform === 'youtube') {
       const channelId = await resolveChannelId(url || handle);
       if (!channelId) {
@@ -467,7 +469,6 @@ app.get('/api/channel-content', async (req, res) => {
       });
     }
 
-    // 2. TWITCH (Live siempre + VODs automáticos si hay llaves)
     if (platform === 'twitch') {
       const login = handle.toLowerCase();
       const liveItem: ChannelVideo = {
@@ -564,7 +565,6 @@ app.get('/api/channel-content', async (req, res) => {
       });
     }
 
-    // 3. KICK (Live siempre + intento de VODs públicos)
     if (platform === 'kick') {
       const slug = handle.toLowerCase();
       const liveFallback: ChannelVideo = {
@@ -903,7 +903,6 @@ app.get('/api/auth/verify-session', async (req, res) => {
   }
 });
 
-// Panel de Accesos (Solo Admin)
 app.get('/api/auth/sessions', async (req, res) => {
   try {
     const auth = await verifyAdminRequest(req);
@@ -1574,7 +1573,6 @@ app.delete('/api/vods/:id', async (req, res) => {
   }
 });
 
-// Rutas legacy de compatibilidad (/api/vod-notes)
 app.get('/api/vod-notes/:videoId', async (req, res) => {
   try {
     const notes = await prisma.vodNote.findMany({
@@ -1614,18 +1612,41 @@ app.delete('/api/vod-notes/:id', async (req, res) => {
 });
 
 // ==========================================
-// SOCKET.IO (TIEMPO REAL + PRESENCIA)
+// SOCKET.IO (TIEMPO REAL + PRESENCIA REALISTA)
 // ==========================================
-const broadcastOnlineCount = () => {
-  io.emit('presence:count', io.engine.clientsCount);
+const connectedUsers = new Map<string, OnlineUser>();
+
+const getUniqueOnlineUsers = (): OnlineUser[] => {
+  const byName = new Map<string, OnlineUser>();
+  for (const user of connectedUsers.values()) {
+    const key = user.name.trim().toLowerCase();
+    byName.set(key, user);
+  }
+  return Array.from(byName.values());
+};
+
+const broadcastPresence = () => {
+  const users = getUniqueOnlineUsers();
+  const count = users.length;
+  io.emit('presence:count', count);
+  io.emit('presence:list', { count, users });
 };
 
 io.on('connection', (socket) => {
   console.log(`[Socket] Usuario conectado: ${socket.id}`);
-  broadcastOnlineCount();
+
+  socket.on('presence:identify', (payload: Partial<OnlineUser>) => {
+    const name = String(payload?.name || 'Miembro').trim() || 'Miembro';
+    const isAdmin = Boolean(payload?.isAdmin);
+    const module = String(payload?.module || 'Pizarra Táctica').trim();
+    connectedUsers.set(socket.id, { name, isAdmin, module });
+    broadcastPresence();
+  });
 
   socket.on('presence:ping', () => {
-    socket.emit('presence:count', io.engine.clientsCount);
+    const users = getUniqueOnlineUsers();
+    socket.emit('presence:count', users.length);
+    socket.emit('presence:list', { count: users.length, users });
   });
 
   socket.on('room:join', (roomId: string) => {
@@ -1647,7 +1668,8 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     console.log(`[Socket] Usuario desconectado: ${socket.id}`);
-    broadcastOnlineCount();
+    connectedUsers.delete(socket.id);
+    broadcastPresence();
   });
 });
 
