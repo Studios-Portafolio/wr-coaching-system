@@ -18,6 +18,12 @@ import {
   Award,
   Loader2,
   Sparkles,
+  Edit3,
+  Copy,
+  Check,
+  TrendingUp,
+  Activity,
+  Crosshair,
 } from 'lucide-react';
 import {
   WR_CHAMPIONS,
@@ -70,6 +76,7 @@ interface ScoutingProfile {
   notes: string;
 }
 
+const FETCH_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:4000';
 const DRAFT_TO_SCRIM_KEY = 'wr_hub_draft_to_scrim';
 const ROLES: LaneType[] = ['TOP', 'JG', 'MID', 'ADC', 'SUP'];
 
@@ -114,26 +121,6 @@ const INITIAL_SCRIMS_TEMPLATE: Omit<ScrimMatch, 'id'>[] = [
     focusGoal: 'Ejecución de 1-3-1 en mid game',
     notes: 'Forzamos pelea en río sin prioridad de mid. Faltó respetar el reset de Viego.',
   },
-  {
-    date: '2026-11-21',
-    opponent: 'Valkyrie Esports',
-    side: 'red',
-    result: 'win',
-    durationMins: 18,
-    patch: '6.0',
-    kills: 22,
-    deaths: 10,
-    goldDiff8m: 1650,
-    firstBlood: true,
-    firstDragon: true,
-    firstHerald: false,
-    barons: 2,
-    ourComp: ['Gwen', 'XinZhao', 'Ahri', 'Xayah', 'Rakan'],
-    enemyComp: ['Sett', 'Maokai', 'Viktor', 'Varus', 'Braum'],
-    mvp: 'BOT (Xayah / Rakan)',
-    focusGoal: 'Peel y contra-engage en objetivos',
-    notes: 'Rakan neutralizó todos los engages de Maokai. Cierre limpio con doble Barón.',
-  },
 ];
 
 const INITIAL_SCOUTING_TEMPLATE: Omit<ScoutingProfile, 'id'>[] = [
@@ -147,17 +134,6 @@ const INITIAL_SCOUTING_TEMPLATE: Omit<ScoutingProfile, 'id'>[] = [
     priorityBans: ['Lulu', 'Orianna', 'Nautilus'],
     weakness: 'Si no sacan +1.5k de oro antes del min 8, pierden orden en teamfights.',
     notes: 'Su jungla suele hacer pathing de Red hacia Botlane para dive al nivel 3.',
-  },
-  {
-    teamName: 'Valkyrie Esports',
-    regionOrTier: 'Sovereign / Tier 1',
-    threatLevel: 'S',
-    playstyle: 'Objective / Macro',
-    tendency: 'Play for Bot',
-    priorityPicks: ['Jinx', 'Thresh', 'JarvanIV', 'Viktor'],
-    priorityBans: ['Camille', 'Ahri', 'Xayah'],
-    weakness: 'Rotaciones lentas hacia Barón cuando su ADC está limpiando oleada en bot.',
-    notes: 'Juegan muy disciplinados alrededor del alma de dragón. Priorizar quitarles Thresh.',
   },
 ];
 
@@ -176,6 +152,13 @@ const THREAT_BADGE: Record<'S' | 'A' | 'B', string> = {
 
 const getChampName = (id: string) =>
   WR_CHAMPIONS.find((c) => c.id === id)?.name || id;
+
+const formatGold = (val: number) => {
+  const abs = Math.abs(val);
+  const sign = val > 0 ? '+' : val < 0 ? '-' : '';
+  if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(1)}k`;
+  return `${sign}${abs}`;
+};
 
 const normalizeComp = (arr: any): [string, string, string, string, string] => {
   const list = Array.isArray(arr) ? arr : [];
@@ -226,9 +209,62 @@ const normalizeScouting = (raw: any): ScoutingProfile => ({
   notes: raw.notes || '',
 });
 
+// Componente de anillo radial SVG para métricas de macro
+function MetricRing({
+  label,
+  value,
+  color,
+  sub,
+}: {
+  label: string;
+  value: number;
+  color: string;
+  sub?: string;
+}) {
+  const r = 24;
+  const c = 2 * Math.PI * r;
+  const offset = c - (Math.max(0, Math.min(100, value)) / 100) * c;
+
+  return (
+    <div className="flex flex-col items-center rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 text-center">
+      <div className="relative flex h-14 w-14 items-center justify-center">
+        <svg className="h-14 w-14 -rotate-90" viewBox="0 0 60 60">
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="5"
+          />
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth="5"
+            strokeDasharray={c}
+            strokeDashoffset={offset}
+            strokeLinecap="round"
+          />
+        </svg>
+        <span className="absolute font-mono text-xs font-extrabold text-zinc-100">
+          {value}%
+        </span>
+      </div>
+      <p className="mt-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+        {label}
+      </p>
+      {sub && <p className="text-[9px] text-zinc-500">{sub}</p>}
+    </div>
+  );
+}
+
 export default function ScrimsScouting() {
   const [activeTab, setActiveTab] = useState<'scrims' | 'analytics' | 'scouting'>('scrims');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [scrims, setScrims] = useState<ScrimMatch[]>([]);
   const [profiles, setProfiles] = useState<ScoutingProfile[]>([]);
@@ -236,11 +272,20 @@ export default function ScrimsScouting() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Filtros Scrims
   const [opponentFilter, setOpponentFilter] = useState('');
   const [sideFilter, setSideFilter] = useState<'all' | SideType>('all');
   const [resultFilter, setResultFilter] = useState<'all' | ResultType>('all');
-  const [showScrimModal, setShowScrimModal] = useState(false);
 
+  // Filtros Analítica (Campeones)
+  const [champSearch, setChampSearch] = useState('');
+  const [champRoleFilter, setChampRoleFilter] = useState<'ALL' | LaneType>('ALL');
+  const [champListTab, setChampListTab] = useState<'ours' | 'enemy'>('ours');
+
+  // Modal Scrim (Crear / Editar)
+  const [showScrimModal, setShowScrimModal] = useState(false);
+  const [editingScrimId, setEditingScrimId] = useState<string | null>(null);
+  const [fDate, setFDate] = useState(new Date().toISOString().slice(0, 10));
   const [fOpponent, setFOpponent] = useState('');
   const [fSide, setFSide] = useState<SideType>('blue');
   const [fResult, setFResult] = useState<ResultType>('win');
@@ -271,16 +316,19 @@ export default function ScrimsScouting() {
   const [fFocusGoal, setFFocusGoal] = useState('');
   const [fNotes, setFNotes] = useState('');
 
+  // Modal Scouting (Crear / Editar)
   const [scoutSearch, setScoutSearch] = useState('');
   const [showScoutModal, setShowScoutModal] = useState(false);
-
+  const [editingScoutId, setEditingScoutId] = useState<string | null>(null);
   const [sTeam, setSTeam] = useState('');
   const [sTier, setSTier] = useState('Sovereign / Tier 2');
   const [sThreat, setSThreat] = useState<'S' | 'A' | 'B'>('A');
   const [sStyle, setSStyle] = useState<PlaystyleType>('Early Aggro');
   const [sTendency, setSTendency] = useState<MapTendency>('Play for Bot');
-  const [sPicks] = useState<string[]>(['LeeSin', 'Kaisa']);
-  const [sBans] = useState<string[]>(['Lulu', 'Thresh']);
+  const [sPicks, setSPicks] = useState<string[]>(['LeeSin', 'Kaisa']);
+  const [sBans, setSBans] = useState<string[]>(['Lulu', 'Thresh']);
+  const [sPickToAdd, setSPickToAdd] = useState('Aatrox');
+  const [sBanToAdd, setSBanToAdd] = useState('Yuumi');
   const [sWeakness, setSWeakness] = useState('');
   const [sNotes, setSNotes] = useState('');
 
@@ -291,6 +339,8 @@ export default function ScrimsScouting() {
     localStorage.removeItem(DRAFT_TO_SCRIM_KEY);
     try {
       const parsed = JSON.parse(raw);
+      setEditingScrimId(null);
+      setFDate(new Date().toISOString().slice(0, 10));
       if (parsed.opponent) setFOpponent(String(parsed.opponent));
       if (parsed.side === 'red' || parsed.side === 'blue') setFSide(parsed.side);
       if (Array.isArray(parsed.ourComp)) setFOurComp(normalizeComp(parsed.ourComp));
@@ -360,28 +410,71 @@ export default function ScrimsScouting() {
       ? Math.round(scrims.reduce((a, s) => a + s.goldDiff8m, 0) / total)
       : 0;
 
-    const champMap = new Map<string, { games: number; wins: number }>();
+    const totalKills = scrims.reduce((a, s) => a + s.kills, 0);
+    const totalDeaths = scrims.reduce((a, s) => a + s.deaths, 0);
+    const kdRatio = totalDeaths > 0 ? (totalKills / totalDeaths).toFixed(2) : totalKills.toFixed(1);
+
+    // Todos los campeones nuestros (SIN límite de 8) + roles jugados
+    const champMap = new Map<
+      string,
+      { games: number; wins: number; roles: Set<LaneType> }
+    >();
     scrims.forEach((m) => {
-      m.ourComp.forEach((cId) => {
+      m.ourComp.forEach((cId, idx) => {
         if (!cId) return;
-        const curr = champMap.get(cId) || { games: 0, wins: 0 };
+        const curr = champMap.get(cId) || { games: 0, wins: 0, roles: new Set<LaneType>() };
         curr.games += 1;
         if (m.result === 'win') curr.wins += 1;
+        if (ROLES[idx]) curr.roles.add(ROLES[idx]);
         champMap.set(cId, curr);
       });
     });
 
-    const topChamps = Array.from(champMap.entries())
+    const allOurChamps = Array.from(champMap.entries())
       .map(([id, data]) => ({
         id,
         name: getChampName(id),
         games: data.games,
         wins: data.wins,
+        losses: data.games - data.wins,
         wr: Math.round((data.wins / data.games) * 100),
+        roles: Array.from(data.roles),
       }))
-      .sort((a, b) => b.games - a.games || b.wr - a.wr)
-      .slice(0, 8);
+      .sort((a, b) => b.games - a.games || b.wr - a.wr || a.name.localeCompare(b.name));
 
+    // Todos los campeones rivales enfrentados
+    const enemyChampMap = new Map<
+      string,
+      { games: number; winsAgainst: number; roles: Set<LaneType> }
+    >();
+    scrims.forEach((m) => {
+      m.enemyComp.forEach((cId, idx) => {
+        if (!cId) return;
+        const curr = enemyChampMap.get(cId) || {
+          games: 0,
+          winsAgainst: 0,
+          roles: new Set<LaneType>(),
+        };
+        curr.games += 1;
+        if (m.result === 'win') curr.winsAgainst += 1;
+        if (ROLES[idx]) curr.roles.add(ROLES[idx]);
+        enemyChampMap.set(cId, curr);
+      });
+    });
+
+    const allEnemyChamps = Array.from(enemyChampMap.entries())
+      .map(([id, data]) => ({
+        id,
+        name: getChampName(id),
+        games: data.games,
+        wins: data.winsAgainst,
+        losses: data.games - data.winsAgainst,
+        wr: Math.round((data.winsAgainst / data.games) * 100),
+        roles: Array.from(data.roles),
+      }))
+      .sort((a, b) => b.games - a.games || a.wr - b.wr || a.name.localeCompare(b.name));
+
+    // H2H por rival
     const oppMap = new Map<string, { games: number; wins: number }>();
     scrims.forEach((m) => {
       const key = m.opponent.trim();
@@ -401,6 +494,22 @@ export default function ScrimsScouting() {
       }))
       .sort((a, b) => b.games - a.games);
 
+    // Serie cronológica para gráficas (del más antiguo al más reciente)
+    const chrono = [...scrims].reverse();
+    let accWins = 0;
+    const winrateTrend = chrono.map((m, i) => {
+      if (m.result === 'win') accWins += 1;
+      return {
+        index: i + 1,
+        opponent: m.opponent,
+        result: m.result,
+        goldDiff8m: m.goldDiff8m,
+        wr: Math.round((accWins / (i + 1)) * 100),
+      };
+    });
+
+    const maxAbsGold = Math.max(1000, ...chrono.map((m) => Math.abs(m.goldDiff8m)));
+
     return {
       total,
       wins,
@@ -414,10 +523,86 @@ export default function ScrimsScouting() {
       fhRate,
       avgDur,
       avgGold8,
-      topChamps,
+      kdRatio,
+      allOurChamps,
+      allEnemyChamps,
       h2h,
+      winrateTrend,
+      maxAbsGold,
     };
   }, [scrims]);
+
+  const openNewScrimModal = () => {
+    setEditingScrimId(null);
+    setFDate(new Date().toISOString().slice(0, 10));
+    setFOpponent('');
+    setFSide('blue');
+    setFResult('win');
+    setFDuration('17');
+    setFPatch('6.0');
+    setFKills('15');
+    setFDeaths('10');
+    setFGoldDiff('1200');
+    setFFirstBlood(true);
+    setFFirstDragon(true);
+    setFFirstHerald(false);
+    setFBarons('1');
+    setFMvp('');
+    setFFocusGoal('');
+    setFNotes('');
+    setShowScrimModal(true);
+  };
+
+  const openEditScrimModal = (m: ScrimMatch) => {
+    setEditingScrimId(m.id);
+    setFDate(m.date);
+    setFOpponent(m.opponent);
+    setFSide(m.side);
+    setFResult(m.result);
+    setFDuration(String(m.durationMins));
+    setFPatch(m.patch);
+    setFKills(String(m.kills));
+    setFDeaths(String(m.deaths));
+    setFGoldDiff(String(m.goldDiff8m));
+    setFFirstBlood(m.firstBlood);
+    setFFirstDragon(m.firstDragon);
+    setFFirstHerald(m.firstHerald);
+    setFBarons(String(m.barons));
+    setFOurComp([...m.ourComp]);
+    setFEnemyComp([...m.enemyComp]);
+    setFMvp(m.mvp);
+    setFFocusGoal(m.focusGoal);
+    setFNotes(m.notes);
+    setShowScrimModal(true);
+  };
+
+  const openNewScoutModal = () => {
+    setEditingScoutId(null);
+    setSTeam('');
+    setSTier('Sovereign / Tier 2');
+    setSThreat('A');
+    setSStyle('Early Aggro');
+    setSTendency('Play for Bot');
+    setSPicks(['LeeSin', 'Kaisa']);
+    setSBans(['Lulu', 'Thresh']);
+    setSWeakness('');
+    setSNotes('');
+    setShowScoutModal(true);
+  };
+
+  const openEditScoutModal = (p: ScoutingProfile) => {
+    setEditingScoutId(p.id);
+    setSTeam(p.teamName);
+    setSTier(p.regionOrTier);
+    setSThreat(p.threatLevel);
+    setSStyle(p.playstyle);
+    setSTendency(p.tendency);
+    setSPicks([...p.priorityPicks]);
+    setSBans([...p.priorityBans]);
+    setSWeakness(p.weakness);
+    setSNotes(p.notes);
+    setShowScoutModal(true);
+  };
 
   const seedScrims = async () => {
     setSaving(true);
@@ -449,7 +634,7 @@ export default function ScrimsScouting() {
     }
   };
 
-  const handleAddScrim = async (e: React.FormEvent) => {
+  const handleSaveScrim = async (e: React.FormEvent) => {
     e.preventDefault();
     const opp = fOpponent.trim();
     if (!opp) return;
@@ -458,7 +643,7 @@ export default function ScrimsScouting() {
     setError(null);
 
     const payload = {
-      date: new Date().toISOString().slice(0, 10),
+      date: fDate || new Date().toISOString().slice(0, 10),
       opponent: opp,
       side: fSide,
       result: fResult,
@@ -479,12 +664,21 @@ export default function ScrimsScouting() {
     };
 
     try {
-      const created = await api.scrims.create(payload);
-      setScrims((prev) => [normalizeScrim(created), ...prev]);
-      setFOpponent('');
-      setFMvp('');
-      setFFocusGoal('');
-      setFNotes('');
+      if (editingScrimId) {
+        const res = await fetch(`${FETCH_BASE_URL}/api/scrims/${editingScrimId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const updated = await res.json();
+        if (!res.ok) throw new Error(updated.error || 'No se pudo actualizar el scrim.');
+        setScrims((prev) =>
+          prev.map((item) => (item.id === editingScrimId ? normalizeScrim(updated) : item))
+        );
+      } else {
+        const created = await api.scrims.create(payload);
+        setScrims((prev) => [normalizeScrim(created), ...prev]);
+      }
       setShowScrimModal(false);
     } catch (err: any) {
       setError(err?.message || 'No se pudo guardar el scrim.');
@@ -504,7 +698,28 @@ export default function ScrimsScouting() {
     }
   };
 
-  const handleAddScout = async (e: React.FormEvent) => {
+  const copyScrimReport = async (m: ScrimMatch) => {
+    const lines = [
+      `${m.result === 'win' ? '✅ **VICTORIA**' : '❌ **DERROTA**'} vs **${m.opponent}** (${
+        m.side === 'blue' ? 'Lado Azul' : 'Lado Rojo'
+      } · ${m.durationMins}m · Parche ${m.patch})`,
+      `• Marcador: \`${m.kills}-${m.deaths}\` | Oro @8m: \`${formatGold(m.goldDiff8m)}\` | MVP: **${m.mvp}**`,
+      `• Objetivos: FB ${m.firstBlood ? '✅' : '❌'} · 1er Dragón ${
+        m.firstDragon ? '✅' : '❌'
+      } · Heraldo ${m.firstHerald ? '✅' : '❌'} · Barones: ${m.barons}`,
+      `• Nuestra Comp: ${m.ourComp.map((c, i) => `${ROLES[i]} ${getChampName(c)}`).join(' · ')}`,
+      `• Comp Rival: ${m.enemyComp.map((c, i) => `${ROLES[i]} ${getChampName(c)}`).join(' · ')}`,
+      `• Objetivo: _${m.focusGoal}_`,
+      `• Notas: ${m.notes}`,
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedId(m.id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {}
+  };
+
+  const handleSaveScout = async (e: React.FormEvent) => {
     e.preventDefault();
     const team = sTeam.trim();
     if (!team) return;
@@ -525,11 +740,21 @@ export default function ScrimsScouting() {
     };
 
     try {
-      const created = await api.scouting.create(payload);
-      setProfiles((prev) => [normalizeScouting(created), ...prev]);
-      setSTeam('');
-      setSWeakness('');
-      setSNotes('');
+      if (editingScoutId) {
+        const res = await fetch(`${FETCH_BASE_URL}/api/scouting/${editingScoutId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const updated = await res.json();
+        if (!res.ok) throw new Error(updated.error || 'No se pudo actualizar la ficha.');
+        setProfiles((prev) =>
+          prev.map((p) => (p.id === editingScoutId ? normalizeScouting(updated) : p))
+        );
+      } else {
+        const created = await api.scouting.create(payload);
+        setProfiles((prev) => [normalizeScouting(created), ...prev]);
+      }
       setShowScoutModal(false);
     } catch (err: any) {
       setError(err?.message || 'No se pudo guardar la ficha de scouting.');
@@ -580,6 +805,29 @@ export default function ScrimsScouting() {
       )
   );
 
+  const activeChampPool =
+    champListTab === 'ours' ? stats.allOurChamps : stats.allEnemyChamps;
+
+  const filteredAnalyticsChamps = activeChampPool.filter((c) => {
+    if (champSearch && !c.name.toLowerCase().includes(champSearch.toLowerCase())) {
+      return false;
+    }
+    if (champRoleFilter !== 'ALL' && !c.roles.includes(champRoleFilter)) {
+      return false;
+    }
+    return true;
+  });
+
+  // Puntos para la gráfica SVG de Winrate
+  const chartW = 360;
+  const chartH = 110;
+  const wrPoints = stats.winrateTrend.map((pt, i, arr) => {
+    const x = arr.length === 1 ? chartW / 2 : 16 + (i / (arr.length - 1)) * (chartW - 32);
+    const y = chartH - 16 - (pt.wr / 100) * (chartH - 32);
+    return { ...pt, x, y };
+  });
+  const wrPolyline = wrPoints.map((p) => `${p.x},${p.y}`).join(' ');
+
   return (
     <div
       translate="no"
@@ -594,10 +842,10 @@ export default function ScrimsScouting() {
             </div>
             <div>
               <h2 className="text-xs font-bold text-zinc-100 sm:text-sm">
-                Scrims & Scouting
+                Scrims & Scouting Pro
               </h2>
               <p className="text-[11px] text-zinc-400">
-                Supabase · Drafts, objetivos y rivales
+                Supabase · Gráficas, matchups 5v5 y rivales
               </p>
             </div>
           </div>
@@ -612,7 +860,7 @@ export default function ScrimsScouting() {
             </button>
             <button
               onClick={() =>
-                activeTab === 'scouting' ? setShowScoutModal(true) : setShowScrimModal(true)
+                activeTab === 'scouting' ? openNewScoutModal() : openNewScrimModal()
               }
               className="flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white"
             >
@@ -672,7 +920,7 @@ export default function ScrimsScouting() {
 
             {activeTab === 'scouting' ? (
               <button
-                onClick={() => setShowScoutModal(true)}
+                onClick={openNewScoutModal}
                 className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -680,7 +928,7 @@ export default function ScrimsScouting() {
               </button>
             ) : (
               <button
-                onClick={() => setShowScrimModal(true)}
+                onClick={openNewScrimModal}
                 className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -701,7 +949,7 @@ export default function ScrimsScouting() {
         </div>
       )}
 
-      {/* KPIs Compactos y Simétricos */}
+      {/* KPIs Compactos */}
       <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-5">
         <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 sm:px-3.5 sm:py-2.5">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -745,9 +993,9 @@ export default function ScrimsScouting() {
                 stats.avgGold8 >= 0 ? 'text-emerald-400' : 'text-red-400'
               }`}
             >
-              {stats.avgGold8 >= 0 ? `+${stats.avgGold8}` : stats.avgGold8}
+              {formatGold(stats.avgGold8)}
             </span>
-            <span className="text-[11px] text-zinc-500">FB: {stats.fbRate}%</span>
+            <span className="text-[11px] text-zinc-500">K/D: {stats.kdRatio}</span>
           </div>
         </div>
 
@@ -772,7 +1020,7 @@ export default function ScrimsScouting() {
         </div>
       ) : (
         <>
-          {/* PESTAÑA 1: HISTORIAL DE SCRIMS */}
+          {/* PESTAÑA 1: HISTORIAL DE SCRIMS DETALLADO */}
           {activeTab === 'scrims' && (
             <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -839,7 +1087,7 @@ export default function ScrimsScouting() {
                         Sin scrims registrados en Supabase
                       </p>
                       <p className="mt-1 text-xs text-zinc-500">
-                        Registra tu primer mapa o carga 3 scrims de ejemplo.
+                        Registra tu primer mapa o carga scrims de ejemplo.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2">
@@ -852,7 +1100,7 @@ export default function ScrimsScouting() {
                         <span>{saving ? 'Cargando...' : 'Cargar ejemplos'}</span>
                       </button>
                       <button
-                        onClick={() => setShowScrimModal(true)}
+                        onClick={openNewScrimModal}
                         className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
                       >
                         <Plus className="h-3.5 w-3.5" />
@@ -867,6 +1115,9 @@ export default function ScrimsScouting() {
                 ) : (
                   filteredScrims.map((m) => {
                     const isOpen = expandedId === m.id;
+                    const kd = m.deaths > 0 ? (m.kills / m.deaths).toFixed(2) : `${m.kills}.0`;
+                    const kpm = (m.kills / Math.max(1, m.durationMins)).toFixed(2);
+
                     return (
                       <div
                         key={m.id}
@@ -901,11 +1152,11 @@ export default function ScrimsScouting() {
                                 >
                                   {m.side === 'blue' ? 'Azul' : 'Rojo'}
                                 </span>
-                                <span className="font-mono text-xs text-zinc-300">
+                                <span className="font-mono text-xs font-bold text-zinc-200">
                                   {m.kills}-{m.deaths}
                                 </span>
                                 <span className="font-mono text-[11px] text-zinc-500">
-                                  {m.durationMins}m
+                                  {m.durationMins}m · {m.date}
                                 </span>
                               </div>
                               <p className="mt-0.5 truncate text-[11px] text-zinc-400">
@@ -949,7 +1200,7 @@ export default function ScrimsScouting() {
                                     : 'bg-red-500/10 text-red-300'
                                 }`}
                               >
-                                {m.goldDiff8m >= 0 ? `+${m.goldDiff8m}` : m.goldDiff8m}
+                                {formatGold(m.goldDiff8m)}
                               </span>
                               {isOpen ? (
                                 <ChevronUp className="h-4 w-4 text-zinc-400" />
@@ -960,10 +1211,52 @@ export default function ScrimsScouting() {
                           </div>
                         </div>
 
+                        {/* DETALLE COMPLETO DE LA PARTIDA */}
                         {isOpen && (
-                          <div className="border-t border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3 sm:px-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="space-y-3 border-t border-zinc-800/80 bg-zinc-950/70 px-3.5 py-3.5 sm:px-4">
+                            {/* Matchup 5v5 por línea */}
+                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-5">
+                              {ROLES.map((role, idx) => (
+                                <div
+                                  key={role}
+                                  className="flex items-center justify-between gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 px-2 py-1.5"
+                                >
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <img
+                                      src={getChampionIconUrl(m.ourComp[idx])}
+                                      alt={m.ourComp[idx]}
+                                      className="h-6 w-6 shrink-0 rounded border border-blue-500/40 object-cover"
+                                    />
+                                    <span className="truncate text-[10px] font-semibold text-zinc-200">
+                                      {getChampName(m.ourComp[idx])}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 rounded bg-zinc-950 px-1 py-0.5 font-mono text-[9px] font-bold text-zinc-500">
+                                    {role}
+                                  </span>
+                                  <div className="flex min-w-0 items-center justify-end gap-1.5">
+                                    <span className="truncate text-[10px] font-medium text-zinc-400">
+                                      {getChampName(m.enemyComp[idx])}
+                                    </span>
+                                    <img
+                                      src={getChampionIconUrl(m.enemyComp[idx])}
+                                      alt={m.enemyComp[idx]}
+                                      className="h-6 w-6 shrink-0 rounded border border-red-500/40 object-cover"
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Métricas y Objetivos */}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-300">
+                                  K/D: <strong>{kd}</strong>
+                                </span>
+                                <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-300">
+                                  {kpm} kills/m
+                                </span>
                                 <span
                                   className={`rounded-md border px-2 py-0.5 font-semibold ${
                                     m.firstBlood
@@ -997,21 +1290,44 @@ export default function ScrimsScouting() {
                                 <span className="flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-semibold text-violet-300">
                                   <Award className="h-3 w-3" /> {m.mvp}
                                 </span>
+                                <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-400">
+                                  v{m.patch}
+                                </span>
                               </div>
 
-                              <button
-                                onClick={() => handleDeleteScrim(m.id)}
-                                className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-red-400"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Eliminar</span>
-                              </button>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => copyScrimReport(m)}
+                                  className="flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+                                >
+                                  {copiedId === m.id ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5 text-violet-400" />
+                                  )}
+                                  <span>{copiedId === m.id ? 'Copiado' : 'Discord'}</span>
+                                </button>
+                                <button
+                                  onClick={() => openEditScrimModal(m)}
+                                  className="flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5 text-amber-400" />
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteScrim(m.id)}
+                                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-red-400"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Eliminar</span>
+                                </button>
+                              </div>
                             </div>
 
-                            <p className="mt-2.5 text-xs leading-relaxed text-zinc-300">
-                              <span className="font-semibold text-zinc-400">Notas: </span>
+                            <div className="rounded-lg border border-zinc-800/70 bg-zinc-900/40 px-3 py-2 text-xs leading-relaxed text-zinc-300">
+                              <span className="font-semibold text-zinc-400">Notas del Coach: </span>
                               {m.notes}
-                            </p>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1022,96 +1338,363 @@ export default function ScrimsScouting() {
             </div>
           )}
 
-          {/* PESTAÑA 2: ANALÍTICA AUTOMÁTICA */}
+          {/* PESTAÑA 2: ANALÍTICA PRO CON GRÁFICAS Y TODOS LOS CAMPEONES */}
           {activeTab === 'analytics' && (
-            <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:overflow-y-auto lg:pr-1">
-              <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
-                <div className="mb-3 flex items-center gap-2">
-                  <Flame className="h-4 w-4 text-violet-400" />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
-                    Campeones Más Jugados
-                  </h3>
-                </div>
-                <div className="space-y-2">
-                  {stats.topChamps.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-zinc-500">
-                      Registra scrims para ver estadísticas de campeones.
+            <div className="space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+              {/* Fila 1: Gráfica de Evolución WR + Gráfica de Oro @8m */}
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {/* Evolución Winrate */}
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4 text-emerald-400" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                        Evolución de Winrate
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {stats.winrateTrend.slice(-8).map((pt) => (
+                        <span
+                          key={pt.index}
+                          title={`Mapa ${pt.index} vs ${pt.opponent}: ${pt.result.toUpperCase()}`}
+                          className={`flex h-5 w-5 items-center justify-center rounded font-mono text-[10px] font-bold ${
+                            pt.result === 'win'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-red-500/20 text-red-300'
+                          }`}
+                        >
+                          {pt.result === 'win' ? 'W' : 'L'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {wrPoints.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-zinc-500">
+                      Registra scrims para ver la gráfica de tendencia.
                     </p>
                   ) : (
-                    stats.topChamps.map((c) => (
-                      <div
-                        key={c.id}
-                        className="flex items-center justify-between rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <img
-                            src={getChampionIconUrl(c.id)}
-                            alt={c.name}
-                            className="h-8 w-8 rounded-lg border border-zinc-700 object-cover"
-                          />
-                          <div>
-                            <p className="text-xs font-semibold text-zinc-100">{c.name}</p>
-                            <p className="text-[10px] text-zinc-500">
-                              {c.games} {c.games === 1 ? 'mapa' : 'mapas'} ({c.wins}W-
-                              {c.games - c.wins}L)
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800 sm:w-24">
-                            <div
-                              className="h-full rounded-full bg-violet-500"
-                              style={{ width: `${c.wr}%` }}
+                    <svg
+                      viewBox={`0 0 ${chartW} ${chartH}`}
+                      className="h-32 w-full overflow-visible"
+                    >
+                      {[0, 50, 100].map((pct) => {
+                        const y = chartH - 16 - (pct / 100) * (chartH - 32);
+                        return (
+                          <g key={pct}>
+                            <line
+                              x1="12"
+                              y1={y}
+                              x2={chartW - 12}
+                              y2={y}
+                              stroke="rgba(255,255,255,0.07)"
+                              strokeDasharray="3 3"
                             />
+                            <text
+                              x="0"
+                              y={y + 3}
+                              fill="#71717a"
+                              fontSize="8"
+                              fontFamily="monospace"
+                            >
+                              {pct}%
+                            </text>
+                          </g>
+                        );
+                      })}
+                      {wrPoints.length > 1 && (
+                        <polyline
+                          fill="none"
+                          stroke="#10b981"
+                          strokeWidth="2.5"
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                          points={wrPolyline}
+                        />
+                      )}
+                      {wrPoints.map((pt) => (
+                        <g key={pt.index}>
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r="4"
+                            fill={pt.result === 'win' ? '#10b981' : '#ef4444'}
+                            stroke="#09090b"
+                            strokeWidth="1.5"
+                          />
+                          <text
+                            x={pt.x}
+                            y={pt.y - 8}
+                            textAnchor="middle"
+                            fill="#d4d4d8"
+                            fontSize="8"
+                            fontFamily="monospace"
+                          >
+                            {pt.wr}%
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                  )}
+                </div>
+
+                {/* Diferencia de Oro @8m por partida */}
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 text-amber-400" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                        Ventaja de Oro @8m por Mapa
+                      </h3>
+                    </div>
+                    <span className="font-mono text-[11px] text-zinc-400">
+                      Prom: {formatGold(stats.avgGold8)}
+                    </span>
+                  </div>
+
+                  {stats.winrateTrend.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-zinc-500">
+                      Sin datos de oro aún.
+                    </p>
+                  ) : (
+                    <div className="flex h-32 items-end gap-2 pt-4">
+                      {stats.winrateTrend.slice(-10).map((pt) => {
+                        const heightPct = Math.max(
+                          12,
+                          Math.round((Math.abs(pt.goldDiff8m) / stats.maxAbsGold) * 100)
+                        );
+                        const isPos = pt.goldDiff8m >= 0;
+                        return (
+                          <div
+                            key={pt.index}
+                            className="flex flex-1 flex-col items-center gap-1"
+                            title={`Mapa ${pt.index} vs ${pt.opponent}: ${formatGold(pt.goldDiff8m)}`}
+                          >
+                            <span
+                              className={`font-mono text-[9px] font-bold ${
+                                isPos ? 'text-emerald-300' : 'text-red-300'
+                              }`}
+                            >
+                              {formatGold(pt.goldDiff8m)}
+                            </span>
+                            <div className="flex h-20 w-full items-end justify-center rounded-t-md bg-zinc-950/60 p-0.5">
+                              <div
+                                className={`w-full rounded-t transition-all ${
+                                  isPos ? 'bg-emerald-500/80' : 'bg-red-500/80'
+                                }`}
+                                style={{ height: `${heightPct}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[9px] text-zinc-500">
+                              M{pt.index}
+                            </span>
                           </div>
-                          <span className="w-9 text-right font-mono text-xs font-bold text-zinc-200">
-                            {c.wr}%
-                          </span>
-                        </div>
-                      </div>
-                    ))
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
-                <div className="mb-3 flex items-center gap-2">
-                  <Trophy className="h-4 w-4 text-amber-400" />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
-                    Rendimiento por Rival (H2H)
-                  </h3>
-                </div>
-                <div className="space-y-2">
-                  {stats.h2h.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-zinc-500">
-                      Aún no hay rivales registrados.
-                    </p>
-                  ) : (
-                    stats.h2h.map((row) => (
-                      <div
-                        key={row.opponent}
-                        className="flex items-center justify-between rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3.5 py-2.5"
+              {/* Fila 2: Anillos de Macro y Lados */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                <MetricRing
+                  label="Lado Azul"
+                  value={stats.blueWr}
+                  color="#3b82f6"
+                  sub={`${stats.blueCount} mapas`}
+                />
+                <MetricRing
+                  label="Lado Rojo"
+                  value={stats.redWr}
+                  color="#ef4444"
+                  sub={`${stats.redCount} mapas`}
+                />
+                <MetricRing
+                  label="1ra Sangre"
+                  value={stats.fbRate}
+                  color="#f43f5e"
+                  sub="Early tempo"
+                />
+                <MetricRing
+                  label="1er Dragón"
+                  value={stats.fdRate}
+                  color="#f59e0b"
+                  sub="Control Bot"
+                />
+                <MetricRing
+                  label="1er Heraldo"
+                  value={stats.fhRate}
+                  color="#8b5cf6"
+                  sub="Control Top"
+                />
+              </div>
+
+              {/* Fila 3: TODOS los Campeones + H2H Rivales */}
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.4fr_1fr]">
+                {/* Todos los campeones (Nuestros vs Rivales) */}
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Flame className="h-4 w-4 text-violet-400" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                        Campeones ({filteredAnalyticsChamps.length})
+                      </h3>
+                    </div>
+
+                    <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 text-[10px] font-bold">
+                      <button
+                        onClick={() => setChampListTab('ours')}
+                        className={`rounded-md px-2.5 py-1 transition ${
+                          champListTab === 'ours'
+                            ? 'bg-violet-600 text-white'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
                       >
-                        <div>
-                          <p className="text-xs font-bold text-zinc-100">{row.opponent}</p>
-                          <p className="text-[10px] text-zinc-500">
-                            {row.games} {row.games === 1 ? 'mapa jugado' : 'mapas jugados'}
-                          </p>
+                        Nuestros ({stats.allOurChamps.length})
+                      </button>
+                      <button
+                        onClick={() => setChampListTab('enemy')}
+                        className={`rounded-md px-2.5 py-1 transition ${
+                          champListTab === 'enemy'
+                            ? 'bg-red-600 text-white'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        Rivales ({stats.allEnemyChamps.length})
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Buscador + Filtro por Rol */}
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[140px]">
+                      <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+                      <input
+                        value={champSearch}
+                        onChange={(e) => setChampSearch(e.target.value)}
+                        placeholder="Filtrar campeón..."
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-violet-500"
+                      />
+                    </div>
+                    <div className="flex gap-1">
+                      {(['ALL', ...ROLES] as const).map((r) => (
+                        <button
+                          key={r}
+                          onClick={() => setChampRoleFilter(r)}
+                          className={`rounded-md px-2 py-1 text-[10px] font-bold transition ${
+                            champRoleFilter === r
+                              ? 'bg-violet-600 text-white'
+                              : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {r === 'ALL' ? 'Todos' : r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="max-h-[380px] space-y-2 overflow-y-auto pr-1">
+                    {filteredAnalyticsChamps.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-zinc-500">
+                        No hay campeones registrados con ese filtro.
+                      </p>
+                    ) : (
+                      filteredAnalyticsChamps.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <img
+                              src={getChampionIconUrl(c.id)}
+                              alt={c.name}
+                              className="h-8 w-8 rounded-lg border border-zinc-700 object-cover"
+                            />
+                            <div>
+                              <div className="flex items-center gap-1.5">
+                                <p className="text-xs font-semibold text-zinc-100">{c.name}</p>
+                                {c.roles.map((r) => (
+                                  <span
+                                    key={r}
+                                    className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[8px] font-bold text-zinc-400"
+                                  >
+                                    {r}
+                                  </span>
+                                ))}
+                              </div>
+                              <p className="text-[10px] text-zinc-500">
+                                {c.games} {c.games === 1 ? 'mapa' : 'mapas'} ({c.wins}W-{c.losses}L)
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800 sm:w-24">
+                              <div
+                                className={`h-full rounded-full ${
+                                  c.wr >= 50 ? 'bg-emerald-500' : 'bg-red-500'
+                                }`}
+                                style={{ width: `${c.wr}%` }}
+                              />
+                            </div>
+                            <span className="w-9 text-right font-mono text-xs font-bold text-zinc-200">
+                              {c.wr}%
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-mono text-xs font-semibold text-emerald-400">
-                            {row.wins}W
-                          </span>
-                          <span className="font-mono text-xs font-semibold text-red-400">
-                            {row.losses}L
-                          </span>
-                          <span className="rounded-md bg-zinc-900 px-2 py-0.5 font-mono text-xs font-bold text-zinc-200">
-                            {row.wr}%
-                          </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* H2H por Rival */}
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <Trophy className="h-4 w-4 text-amber-400" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                      Rendimiento por Rival (H2H)
+                    </h3>
+                  </div>
+                  <div className="space-y-2">
+                    {stats.h2h.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-zinc-500">
+                        Aún no hay rivales registrados.
+                      </p>
+                    ) : (
+                      stats.h2h.map((row) => (
+                        <div
+                          key={row.opponent}
+                          className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3.5 py-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-xs font-bold text-zinc-100">{row.opponent}</p>
+                              <p className="text-[10px] text-zinc-500">
+                                {row.games} {row.games === 1 ? 'mapa jugado' : 'mapas jugados'}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-semibold text-emerald-400">
+                                {row.wins}W
+                              </span>
+                              <span className="font-mono text-xs font-semibold text-red-400">
+                                {row.losses}L
+                              </span>
+                              <span className="rounded-md bg-zinc-900 px-2 py-0.5 font-mono text-xs font-bold text-zinc-200">
+                                {row.wr}%
+                              </span>
+                            </div>
+                          </div>
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                            <div
+                              className="h-full rounded-full bg-emerald-500"
+                              style={{ width: `${row.wr}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    ))
-                  )}
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1147,7 +1730,7 @@ export default function ScrimsScouting() {
                       Sin perfiles de scouting en Supabase
                     </p>
                     <p className="mt-1 text-xs text-zinc-500">
-                      Crea una ficha nueva o carga los 2 equipos de ejemplo.
+                      Crea una ficha nueva o carga un equipo de ejemplo.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1157,10 +1740,10 @@ export default function ScrimsScouting() {
                       className="flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
                     >
                       <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                      <span>{saving ? 'Cargando...' : 'Cargar ejemplos'}</span>
+                      <span>{saving ? 'Cargando...' : 'Cargar ejemplo'}</span>
                     </button>
                     <button
-                      onClick={() => setShowScoutModal(true)}
+                      onClick={openNewScoutModal}
                       className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -1203,12 +1786,22 @@ export default function ScrimsScouting() {
                               </p>
                             </div>
 
-                            <button
-                              onClick={() => handleDeleteScout(prof.id)}
-                              className="rounded p-1 text-zinc-500 transition hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => openEditScoutModal(prof)}
+                                className="rounded p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-amber-300"
+                                title="Editar ficha"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteScout(prof.id)}
+                                className="rounded p-1 text-zinc-500 transition hover:text-red-400 lg:opacity-0 lg:group-hover:opacity-100"
+                                title="Eliminar ficha"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -1282,16 +1875,16 @@ export default function ScrimsScouting() {
         </>
       )}
 
-      {/* MODAL REGISTRAR SCRIM */}
+      {/* MODAL REGISTRAR / EDITAR SCRIM */}
       {showScrimModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
           <form
-            onSubmit={handleAddScrim}
+            onSubmit={handleSaveScrim}
             className="max-h-[88dvh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5"
           >
             <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
               <h3 className="text-sm font-bold text-zinc-100">
-                Registrar Mapa de Scrim
+                {editingScrimId ? 'Editar Mapa de Scrim' : 'Registrar Mapa de Scrim'}
               </h3>
               <button
                 type="button"
@@ -1531,22 +2124,28 @@ export default function ScrimsScouting() {
                 disabled={saving}
                 className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
               >
-                {saving ? 'Guardando...' : 'Guardar Scrim'}
+                {saving
+                  ? 'Guardando...'
+                  : editingScrimId
+                  ? 'Actualizar Scrim'
+                  : 'Guardar Scrim'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* MODAL NUEVO PERFIL DE SCOUTING */}
+      {/* MODAL NUEVO / EDITAR PERFIL DE SCOUTING */}
       {showScoutModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4">
           <form
-            onSubmit={handleAddScout}
-            className="max-h-[88dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5"
+            onSubmit={handleSaveScout}
+            className="max-h-[88dvh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-2xl sm:p-5"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-100">Nueva Ficha de Scouting</h3>
+              <h3 className="text-sm font-bold text-zinc-100">
+                {editingScoutId ? 'Editar Ficha de Scouting' : 'Nueva Ficha de Scouting'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowScoutModal(false)}
@@ -1610,6 +2209,101 @@ export default function ScrimsScouting() {
               </div>
             </div>
 
+            {/* Selector de Picks Prioritarios y Bans Clave */}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="rounded-xl border border-emerald-500/20 bg-zinc-950/70 p-2.5">
+                <p className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase text-emerald-400">
+                  <Crosshair className="h-3 w-3" /> Picks Prioritarios
+                </p>
+                <div className="mb-2 flex gap-1">
+                  <select
+                    value={sPickToAdd}
+                    onChange={(e) => setSPickToAdd(e.target.value)}
+                    className="flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none"
+                  >
+                    {WR_CHAMPIONS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!sPicks.includes(sPickToAdd)) setSPicks([...sPicks, sPickToAdd]);
+                    }}
+                    className="rounded bg-emerald-600 px-2 py-1 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {sPicks.map((id) => (
+                    <button
+                      type="button"
+                      key={id}
+                      onClick={() => setSPicks(sPicks.filter((x) => x !== id))}
+                      title={`Quitar ${getChampName(id)}`}
+                      className="group relative h-7 w-7 overflow-hidden rounded border border-emerald-500/40"
+                    >
+                      <img src={getChampionIconUrl(id)} alt={id} className="h-full w-full object-cover" />
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/70 opacity-0 group-hover:opacity-100">
+                        <X className="h-3 w-3 text-red-400" />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-red-500/20 bg-zinc-950/70 p-2.5">
+                <p className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase text-red-400">
+                  <ShieldAlert className="h-3 w-3" /> Bans Clave
+                </p>
+                <div className="mb-2 flex gap-1">
+                  <select
+                    value={sBanToAdd}
+                    onChange={(e) => setSBanToAdd(e.target.value)}
+                    className="flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none"
+                  >
+                    {WR_CHAMPIONS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!sBans.includes(sBanToAdd)) setSBans([...sBans, sBanToAdd]);
+                    }}
+                    className="rounded bg-red-600 px-2 py-1 text-xs font-bold text-white hover:bg-red-500"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {sBans.map((id) => (
+                    <button
+                      type="button"
+                      key={id}
+                      onClick={() => setSBans(sBans.filter((x) => x !== id))}
+                      title={`Quitar ${getChampName(id)}`}
+                      className="group relative h-7 w-7 overflow-hidden rounded border border-red-500/40"
+                    >
+                      <img
+                        src={getChampionIconUrl(id)}
+                        alt={id}
+                        className="h-full w-full object-cover grayscale"
+                      />
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/70 opacity-0 group-hover:opacity-100">
+                        <X className="h-3 w-3 text-red-400" />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             <div>
               <label className="mb-1 block text-[11px] text-zinc-400">Región / Tier</label>
               <input
@@ -1656,7 +2350,11 @@ export default function ScrimsScouting() {
                 disabled={saving}
                 className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
               >
-                {saving ? 'Guardando...' : 'Guardar Rival'}
+                {saving
+                  ? 'Guardando...'
+                  : editingScoutId
+                  ? 'Actualizar Rival'
+                  : 'Guardar Rival'}
               </button>
             </div>
           </form>
